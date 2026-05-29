@@ -48,7 +48,14 @@ Add this service under `services:` in your existing Authentik compose file:
     volumes:
       - /volume2/docker/authentik/shared-signals/keys:/app/keys
       - /volume2/docker/authentik/shared-signals/data:/app/data
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
 ```
+
+The `logging` section limits log storage to 50 MB (5 × 10 MB). Logs survive container crashes and restarts. To read them after a crash: `docker logs authentik-ssf`.
 
 The existing network block stays unchanged:
 

@@ -16,7 +16,7 @@ Returns the SSF transmitter metadata document. Used by receivers to auto-configu
 **Response**
 ```json
 {
-  "issuer": "https://idp.example.com/application/o/apple-id/",
+  "issuer": "https://idp.example.com/shared-signals",
   "jwks_uri": "https://idp.example.com/shared-signals/jwks.json",
   "delivery_methods_supported": [
     "urn:ietf:rfc:8935"
@@ -25,7 +25,7 @@ Returns the SSF transmitter metadata document. Used by receivers to auto-configu
   "add_subject_endpoint": "https://idp.example.com/shared-signals/ssf/streams/subjects:add",
   "remove_subject_endpoint": "https://idp.example.com/shared-signals/ssf/streams/subjects:remove",
   "status_endpoint": "https://idp.example.com/shared-signals/ssf/status",
-  "supported_scopes": ["openid"],
+  "verification_endpoint": "https://idp.example.com/shared-signals/ssf/verification",
   "critical_subject_members": [],
   "spec_version": "1_0"
 }
@@ -71,7 +71,7 @@ Creates a stream. The receiver calls this endpoint to register its push delivery
 | `delivery.endpoint_url` | Yes | URL where SETs will be pushed |
 | `delivery.endpoint_url_token` | Yes | Bearer token included in SET push requests |
 | `aud` | Yes | Audience value used in JWT `aud` claim |
-| `events_requested` | No | List of event URIs the receiver wants. Stored but not filtered on. |
+| `events_requested` | No | List of event URIs the receiver wants. Only events in this list are pushed; empty list = no filter. Legacy `caep/account-*` URIs are accepted and canonicalized to `risc/event-type/*` automatically. |
 | `stream_id` | No | Custom ID; auto-generated UUID if omitted |
 
 ```json
@@ -168,6 +168,25 @@ Returns the current stream status.
   "reason": "no_stream"
 }
 ```
+
+---
+
+### `POST /ssf/verification`
+
+Triggers a receiver-initiated verification SET. The transmitter pushes a verification SET to the current stream's endpoint so the receiver can confirm push delivery is working.
+
+Requires `Authorization: Bearer <SSF_MANAGEMENT_TOKEN>`.
+
+**Request body** (optional):
+```json
+{ "state": "opaque-correlation-token" }
+```
+If `state` is provided it is included in the verification SET so the receiver can correlate the response. Body may be omitted entirely.
+
+**Responses:**
+- `202 Accepted` — verification SET delivered
+- `404 Not Found` — no stream configured
+- `502 Bad Gateway` — receiver rejected the verification SET
 
 ---
 

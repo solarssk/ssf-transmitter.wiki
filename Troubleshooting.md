@@ -123,3 +123,6 @@ Common ❌ causes:
 Common ⚠️ causes:
 - `Signing key not found — will be generated` → normal on first start
 - `Apple SCIM disabled — missing: ...` → SCIM env vars not set; SSF/CAEP still works
+- `SSF_ISSUER differs from SSF_BASE_URL` → set both to the same value (e.g. `https://idp.example.com/shared-signals`), or set `SSF_ALLOW_CUSTOM_ISSUER=true` to suppress during migration
+- `SSF_ISSUER looks like an Authentik OIDC application URL` → `SSF_ISSUER` should be the transmitter's public URL, not `https://idp.example.com/application/o/...`
+- `SSF_ALLOW_UNSIGNED_WEBHOOK DEPRECATED` → replace with `SSF_WEBHOOK_AUTH_MODE=unsigned` in `stack.env`

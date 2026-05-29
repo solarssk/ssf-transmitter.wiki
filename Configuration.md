@@ -6,7 +6,7 @@ All configuration is done through environment variables. Copy `.env.example` to 
 
 | Variable | Description |
 |---|---|
-| `SSF_ISSUER` | OIDC issuer URL of the Authentik application. Used as the `iss` claim in all signed JWTs. Example: `https://idp.example.com/application/o/apple-id/` |
+| `SSF_ISSUER` | Public base URL of this SSF transmitter used as the `iss` claim in all signed JWTs. **Recommended:** set to the same value as `SSF_BASE_URL`. If set to an Authentik OIDC application URL a startup warning is logged. Example: `https://idp.example.com/shared-signals` |
 | `SSF_BASE_URL` | Public base URL where this service is reachable by SSF receivers. Example: `https://idp.example.com/shared-signals` |
 | `SSF_MANAGEMENT_TOKEN` | Bearer token protecting all `/ssf/*` management endpoints. Minimum 32 characters. Generate with `openssl rand -hex 32`. |
 
@@ -40,6 +40,7 @@ All configuration is done through environment variables. Copy `.env.example` to 
 | `SSF_CONTAINER_PORT` | `8000` | Port the container listens on internally. |
 | `SSF_DATABASE_PATH` | `/app/data/ssf.db` | Path to the SQLite database file inside the container. |
 | `SSF_KEYS_DIR` | `/app/keys` | Directory where `private.pem` and `jwks.json` are stored. |
+| `SSF_ALLOW_CUSTOM_ISSUER` | `false` | Set `true` to suppress the startup warning when `SSF_ISSUER` differs from `SSF_BASE_URL`. Useful during migration from older deployments. |
 
 ## Apple SCIM sync (optional)
 
@@ -58,19 +59,20 @@ When all four required fields are set the service syncs users from Authentik to 
 
 | Variable | Default | Description |
 |---|---|---|
-| `LOG_LEVEL` | `INFO` | Log verbosity: `DEBUG`, `INFO`, `WARNING`, `ERROR`. Set `DEBUG` to log decoded SET JWT claims (PII fields redacted). |
+| `LOG_LEVEL` | `INFO` | Log verbosity: `DEBUG`, `INFO`, `WARNING`, `ERROR`. Set `DEBUG` to log decoded SET JWT claims (PII fields redacted) and healthcheck hits. |
+| `SSF_LOG_COLOR` | `false` | Set `true` to enable ANSI-coloured log output. Portainer renders ANSI codes — useful for quick visual triage. Requires the `colorlog` package (included in the image). Falls back to plain text if unavailable. |
 | `SSF_LOG_PII` | `false` | When `false`, email addresses in logs are replaced by `[pii:<sha256[:8]>]`. Set `true` only in controlled debug environments. |
 | `SSF_PII_PEPPER` | — | Secret key for the email pseudonymisation HMAC. Falls back to `SSF_MANAGEMENT_TOKEN` if unset. Set a dedicated value if you want log tokens independent of the management credential. |
-| `SSF_ALLOW_UNSIGNED_WEBHOOK` | `false` | Legacy alias for `SSF_WEBHOOK_AUTH_MODE=unsigned`. Kept for backward compatibility. |
+| `SSF_ALLOW_UNSIGNED_WEBHOOK` | `false` | **Deprecated** — use `SSF_WEBHOOK_AUTH_MODE=unsigned` instead. Kept for backward compatibility; logs a startup warning. Will be removed in a future release. |
 
 ## Startup preflight
 
 On every container start, the service logs a ✅/⚠️/❌ line for each item before accepting requests:
 
 ```
-── SSF Transmitter preflight  v0.2.4 ──
-  ✅ SSF_ISSUER            https://...
-  ✅ SSF_BASE_URL           https://...
+── SSF Transmitter preflight  v0.3.0 ──
+  ✅ SSF_ISSUER            https://idp.example.com/shared-signals
+  ✅ SSF_BASE_URL           https://idp.example.com/shared-signals
   ✅ SSF_MANAGEMENT_TOKEN   configured (48 chars)
   ✅ SSF_WEBHOOK_AUTH_MODE  bearer
   ✅ SSF_WEBHOOK_TOKEN      configured (36 chars)
@@ -80,6 +82,12 @@ On every container start, the service logs a ✅/⚠️/❌ line for each item b
   ⚠️  Apple SCIM             disabled — missing: APPLE_SCIM_CLIENT_ID, APPLE_SCIM_CLIENT_SECRET
 ── preflight OK — starting ──
 ```
+
+Common ⚠️ warnings that don't stop the service:
+
+- `SSF_ISSUER differs from SSF_BASE_URL` — set `SSF_ALLOW_CUSTOM_ISSUER=true` to suppress during migration, or align the values
+- `SSF_ISSUER looks like an Authentik OIDC application URL` — `SSF_ISSUER` should be the transmitter's public URL, not the Authentik OIDC issuer
+- `SSF_ALLOW_UNSIGNED_WEBHOOK DEPRECATED` — migrate to `SSF_WEBHOOK_AUTH_MODE=unsigned`
 
 If any ❌ check fails, the container exits with code **0**. Docker's `restart: unless-stopped` will **not** restart it automatically — this is intentional. Fix the configuration error and start the container manually.
 
