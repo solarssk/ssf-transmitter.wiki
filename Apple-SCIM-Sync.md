@@ -1,0 +1,77 @@
+# Apple SCIM Sync
+
+## What it does
+
+When enabled, SSF Transmitter syncs users from Authentik to Apple Business Manager (ABM) once per hour using the SCIM 2.0 protocol. This provisions Authentik users as managed Apple IDs in ABM.
+
+**Why this matters for CAEP:** Apple only accepts CAEP security events for users who exist as managed Apple IDs in ABM. If a user hasn't been provisioned via SCIM first, Apple will reject events for that user with `400 invalid_request`.
+
+SCIM sync and CAEP event delivery are independent — the service works without SCIM, but CAEP events will only succeed for users already in ABM.
+
+## Required variables
+
+| Variable | Description |
+|---|---|
+| `APPLE_SCIM_CLIENT_ID` | Client ID from ABM → Settings → Directory Sync |
+| `APPLE_SCIM_CLIENT_SECRET` | Client secret from ABM. See note on expiry below. |
+| `AUTHENTIK_URL` | Base URL of your Authentik instance (e.g. `https://idp.example.com`) — no trailing slash |
+| `AUTHENTIK_TOKEN` | Authentik API token with read access to users |
+
+Optional:
+
+| Variable | Default | Description |
+|---|---|---|
+| `APPLE_SCIM_GROUP_ID` | — | Authentik group UUID. If set, only members of this group are synced. Leave unset to sync all active users. |
+| `APPLE_SCIM_SYNC_INTERVAL` | `3600` | Seconds between syncs. |
+
+## Setting up in Apple Business Manager
+
+1. Go to **ABM → Settings → Directory Sync**
+2. Click **Connect** or **Configure**
+3. Copy the **Client ID** and generate a **Client Secret**
+4. Set these as `APPLE_SCIM_CLIENT_ID` and `APPLE_SCIM_CLIENT_SECRET` in `stack.env`
+
+**Client secret expiry:** Apple generates secrets that expire after 6, 9, or 12 months depending on your ABM settings. When it expires:
+1. Go back to ABM → Settings → Directory Sync
+2. Generate a new client secret
+3. Update `APPLE_SCIM_CLIENT_SECRET` in `stack.env`
+4. Restart the container
+
+## Creating the Authentik API token
+
+The `AUTHENTIK_TOKEN` should belong to a dedicated **service account**, not your personal admin account. If your admin account is ever disabled or deleted, the sync will stop.
+
+1. In Authentik, create a service user: **Directory → Users → Create** (e.g. `ssf-service`, type: Service Account)
+2. Grant it read access to users (the default service account permissions are sufficient)
+3. Go to **Directory → Tokens → Create**
+   - **Identifier:** `ssf-transmitter-scim`
+   - **User:** the service account created above
+   - **Intent:** `API`
+   - **Expiring:** disabled
+4. Copy the token value and set it as `AUTHENTIK_TOKEN` in `stack.env`
+
+## Verifying connectivity
+
+When SCIM is enabled, the startup preflight probes the Authentik API and logs the result:
+
+```
+✅ Apple SCIM             enabled (sync every 3600s)
+✅ Authentik API          https://idp.example.com (connected, 42 users)
+```
+
+If the token is wrong:
+```
+❌ Authentik API          401 — check AUTHENTIK_TOKEN
+```
+
+If the URL is unreachable:
+```
+⚠️  Authentik API          unreachable — check AUTHENTIK_URL
+```
+
+## Limitations
+
+- Syncs once per hour (or per `APPLE_SCIM_SYNC_INTERVAL`). New users in Authentik may take up to one interval to appear in ABM.
+- Only syncs active, internal Authentik users (external/LDAP users may require additional configuration).
+- The `APPLE_SCIM_GROUP_ID` filter applies to Authentik group membership, not ABM group membership.
+- Deleting a user in Authentik does not immediately remove them from ABM — the SCIM sync handles deletions on the next cycle.
