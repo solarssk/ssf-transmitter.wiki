@@ -54,6 +54,7 @@ When all four required fields are set the service syncs users from Authentik to 
 | `AUTHENTIK_TOKEN` | Authentik API token with read access to users. Create in Authentik: Admin → Directory → Tokens → Create (type: API). Use a dedicated service account, not your personal admin account. |
 | `APPLE_SCIM_GROUP_ID` | (Optional) Authentik group UUID. If set, only members of this group are synced. Leave unset to sync all active users. |
 | `APPLE_SCIM_SYNC_INTERVAL` | (Optional) Seconds between syncs. Default: `3600` (1 hour). |
+| `APPLE_SCIM_ALERT_WEBHOOK_URL` | (Optional) HTTPS URL to POST a JSON alert when re-authorization is needed or the client secret has expired. Works with Ntfy, Slack, n8n, Make, Uptime Kuma push, etc. See [Apple SCIM Sync — Alert webhook](Apple-SCIM-Sync#alert-webhook) for details. |
 
 ## Logging and security
 

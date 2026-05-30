@@ -98,6 +98,67 @@ If the URL is unreachable:
 ⚠️  Authentik API          unreachable — check AUTHENTIK_URL
 ```
 
+## Alert webhook
+
+Set `APPLE_SCIM_ALERT_WEBHOOK_URL` to receive a push notification when SCIM sync stops working — for example when the Apple client secret expires or when re-authorization is needed after a token invalidation.
+
+```
+APPLE_SCIM_ALERT_WEBHOOK_URL=https://ntfy.sh/your-topic
+```
+
+Works with any service that accepts an HTTP POST with a JSON body: **Ntfy**, **Slack incoming webhooks**, **n8n**, **Make**, **Uptime Kuma push**, etc.
+
+### Alert payload
+
+```json
+{
+  "event": "scim_client_secret_expired",
+  "severity": "critical",
+  "message": "Apple SCIM client_secret has expired — generate a new secret in Apple Business Manager, update APPLE_SCIM_CLIENT_SECRET and re-authorize",
+  "authorize_url": "https://idp.example.com/shared-signals/apple-scim/authorize",
+  "timestamp": "2026-05-31T10:00:00+00:00"
+}
+```
+
+### Alert events
+
+| `event` | `severity` | When |
+|---|---|---|
+| `scim_client_secret_expired` | `critical` | Apple returns `invalid_client`, `invalid_grant` or `unauthorized_client` on token refresh — the client secret has most likely expired |
+| `scim_no_valid_token` | `error` | Sync loop has no valid token — token refresh failed or authorization was never completed |
+
+### Rate limiting
+
+Alerts are rate-limited to **one per event type per hour** so a broken sync loop does not flood the webhook. The cooldown starts only after the webhook server is successfully reached — transient network failures (DNS blip, timeout) do not consume the window and will retry on the next sync cycle.
+
+### Preflight check
+
+When `APPLE_SCIM_ALERT_WEBHOOK_URL` is set, the startup log shows:
+
+```
+✅ Apple SCIM alerts      webhook configured
+```
+
+If it is not set:
+
+```
+⚠️  Apple SCIM alerts      APPLE_SCIM_ALERT_WEBHOOK_URL not set — set it to receive alerts when re-authorization is needed
+```
+
+### What to do when you receive an alert
+
+**`scim_client_secret_expired`:**
+1. Go to **ABM → Settings → Directory Sync**
+2. Generate a new client secret
+3. Update `APPLE_SCIM_CLIENT_SECRET` in `stack.env`
+4. Restart the container
+5. Visit `/apple-scim/authorize` to re-authorize (sync starts automatically after this)
+
+**`scim_no_valid_token`:**
+1. Check `GET /apple-scim/status` — look at `token_valid` and `has_refresh_token`
+2. If not authorized: visit `/apple-scim/authorize`
+3. If token expired and refresh failed: rotate the client secret (see above)
+
 ## Limitations
 
 - Syncs once per hour (or per `APPLE_SCIM_SYNC_INTERVAL`). New users in Authentik may take up to one interval to appear in ABM.
