@@ -50,6 +50,35 @@ The `AUTHENTIK_TOKEN` should belong to a dedicated **service account**, not your
    - **Expiring:** disabled
 4. Copy the token value and set it as `AUTHENTIK_TOKEN` in `stack.env`
 
+## Step 3: Authorize SCIM (OAuth)
+
+After setting the env vars and restarting, you must complete a **one-time OAuth authorization** to connect the transmitter to Apple. Without this step, SCIM sync will not run.
+
+1. Visit `https://<SSF_BASE_URL>/apple-scim/authorize` in your browser  
+   *(e.g. `https://idp.example.com/shared-signals/apple-scim/authorize`)*
+2. You will be redirected to Apple's login page
+3. Sign in with your **Apple Business Manager administrator account**
+4. Click **Allow** when asked to grant access
+5. You will be redirected back to `/apple-scim/callback` — the connection is now established
+
+The startup log will show the authorization status on every restart:
+
+```
+✅ Apple SCIM OAuth       authorized (token valid)
+```
+
+If authorization has not been done:
+```
+⚠️  Apple SCIM OAuth       not authorized — visit https://idp.example.com/shared-signals/apple-scim/authorize to connect
+```
+
+If the token expired (Apple client secret expired):
+```
+⚠️  Apple SCIM OAuth       token expired — visit https://idp.example.com/shared-signals/apple-scim/authorize to re-authorize
+```
+
+**Note:** The OAuth token is stored in the SQLite database (`/app/data/ssf.db`). A container restart does not require re-authorization — the token persists. Re-authorization is only needed if the Apple client secret is rotated or the database is wiped.
+
 ## Verifying connectivity
 
 When SCIM is enabled, the startup preflight probes the Authentik API and logs the result:
