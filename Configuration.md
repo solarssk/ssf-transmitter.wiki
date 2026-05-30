@@ -62,7 +62,8 @@ When all four required fields are set the service syncs users from Authentik to 
 | `LOG_LEVEL` | `INFO` | Log verbosity: `DEBUG`, `INFO`, `WARNING`, `ERROR`. Set `DEBUG` to log decoded SET JWT claims (PII fields redacted) and healthcheck hits. |
 | `SSF_LOG_COLOR` | `false` | Set `true` to enable ANSI-coloured log output. Portainer renders ANSI codes — useful for quick visual triage. Requires the `colorlog` package (included in the image). Falls back to plain text if unavailable. |
 | `SSF_LOG_PII` | `false` | When `false`, email addresses in logs are replaced by `[pii:<sha256[:8]>]`. Set `true` only in controlled debug environments. |
-| `SSF_PII_PEPPER` | — | Secret key for the email pseudonymisation HMAC. Falls back to `SSF_MANAGEMENT_TOKEN` if unset. Set a dedicated value if you want log tokens independent of the management credential. |
+| `SSF_PII_PEPPER` | — | Secret key for the email pseudonymisation HMAC. Falls back to `SSF_MANAGEMENT_TOKEN` if unset — startup logs a `⚠️` warning when this happens. Set a dedicated value to keep PII pseudonymisation independent of the management credential. Generate with `openssl rand -hex 32`. |
+| `SSF_FORWARDED_ALLOW_IPS` | `*` | Comma-separated IPs/CIDRs trusted for `X-Forwarded-For` headers (passed to Uvicorn `--forwarded-allow-ips`). Defaults to `*` for Docker network compatibility. Restrict to your reverse proxy subnet for hardened deployments, e.g. `172.18.0.0/16` for Nginx Proxy Manager on a Docker bridge. |
 | `SSF_ALLOW_UNSIGNED_WEBHOOK` | `false` | **Deprecated** — use `SSF_WEBHOOK_AUTH_MODE=unsigned` instead. Kept for backward compatibility; logs a startup warning. Will be removed in a future release. |
 
 ## Startup preflight
