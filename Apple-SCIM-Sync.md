@@ -159,9 +159,36 @@ If it is not set:
 2. If not authorized: visit `/apple-scim/authorize`
 3. If token expired and refresh failed: rotate the client secret (see above)
 
+## Sync response
+
+`POST /apple-scim/sync` returns a JSON summary:
+
+```json
+{
+  "status": "ok",
+  "created": 0,
+  "updated": 0,
+  "unchanged": 8,
+  "conflicts": 0,
+  "errors": 0
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `created` | New users provisioned in Apple |
+| `updated` | Existing users whose data changed |
+| `unchanged` | Users already in sync, no action taken |
+| `conflicts` | Users with `USERNAME_CONFLICT_WITH_EXISTING_APPLE_ID` — email already used as a personal Apple ID |
+| `errors` | Network or API errors during sync |
+
+When `conflicts > 0`, a warning is logged with a link to [ABM Activity Centre](https://business.apple.com/main/activity). Email addresses in the warning are masked per `SSF_LOG_PII` setting. The affected users must accept an invitation in ABM Activity Centre to convert their personal Apple ID to a Managed Apple Account.
+
 ## Limitations
 
 - Syncs once per hour (or per `APPLE_SCIM_SYNC_INTERVAL`). New users in Authentik may take up to one interval to appear in ABM.
 - Only syncs active, internal Authentik users (external/LDAP users may require additional configuration).
 - The `APPLE_SCIM_GROUP_ID` filter applies to Authentik group membership, not ABM group membership.
-- Deleting a user in Authentik does not immediately remove them from ABM — the SCIM sync handles deletions on the next cycle.
+- Deleting a user in Authentik does not immediately remove them from ABM — disable the account in Authentik first (`active=false` propagates on next sync), then delete.
+- Display name (`name` field in Authentik) is split on the first space to derive `givenName`/`familyName`. CJK names without spaces will have the entire name in `givenName` and an empty `familyName`. This will be configurable in v1.x.
+- Users without an email address in Authentik are skipped with an `ERROR` log. If you need to deactivate such a user in Apple, disable them in Authentik **before** removing their email — the deactivation sync requires a valid email to identify the record.

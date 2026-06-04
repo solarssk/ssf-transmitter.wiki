@@ -105,6 +105,32 @@ The verification SET uses a `sub_id` with `format: opaque` (stream UUID), while 
 
 ---
 
+## Apple SCIM sync shows `updated=N unchanged=0` on every sync
+
+**Cause:** Apple omits the `emails[].primary` flag from GET responses (RFC 7643 permits this). Older versions compared the primary email with `if e.get("primary")` which always returned `None` → email diff always `True` → unnecessary PUT every hour.
+
+**Fix:** Upgrade to v0.5.3 or later — the `_primary_email()` helper falls back to the first email when no explicit `primary: true` is set.
+
+If you still see `updated=N` after upgrading, set `LOG_LEVEL=DEBUG` — the service now logs which specific field triggered the diff:
+```
+Apple SCIM: field diff for userName=user@example.com — {'email': True}
+```
+
+---
+
+## Apple SCIM sync shows `conflicts=N`
+
+**Cause:** Some users have a personal Apple ID using the same email address that you're trying to provision as a Managed Apple Account. Apple cannot automatically convert personal accounts.
+
+**Fix:**
+1. Go to **Apple Business Manager → Settings → Activity Centre**
+2. Accept the pending invitations for the affected users
+3. Each user will receive an email asking them to convert their account — they must accept it
+
+Alternatively, the user can go to [appleid.apple.com](https://appleid.apple.com) and remove the `@yourdomain.com` email as a custom domain alias from their personal Apple ID.
+
+---
+
 ## Preflight fails on startup
 
 Read the ✅/⚠️/❌ lines in the container logs:

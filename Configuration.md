@@ -60,7 +60,7 @@ When all four required fields are set the service syncs users from Authentik to 
 
 | Variable | Default | Description |
 |---|---|---|
-| `LOG_LEVEL` | `INFO` | Log verbosity: `DEBUG`, `INFO`, `WARNING`, `ERROR`. Set `DEBUG` to log decoded SET JWT claims (PII fields redacted) and healthcheck hits. |
+| `LOG_LEVEL` | `INFO` | Log verbosity: `DEBUG`, `INFO`, `WARNING`, `ERROR`. Set `DEBUG` to log decoded SET JWT claims (PII fields redacted) and SCIM field-level diffs. Docker healthcheck hits are suppressed at all log levels. |
 | `SSF_LOG_COLOR` | `false` | Set `true` to enable ANSI-coloured log output. Portainer renders ANSI codes — useful for quick visual triage. Requires the `colorlog` package (included in the image). Falls back to plain text if unavailable. |
 | `SSF_LOG_PII` | `false` | When `false`, email addresses in logs are replaced by `[pii:<sha256[:8]>]`. Set `true` only in controlled debug environments. |
 | `SSF_PII_PEPPER` | — | Secret key for the email pseudonymisation HMAC. Falls back to `SSF_MANAGEMENT_TOKEN` if unset — startup logs a `⚠️` warning when this happens. Set a dedicated value to keep PII pseudonymisation independent of the management credential. Generate with `openssl rand -hex 32`. |
