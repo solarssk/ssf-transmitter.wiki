@@ -9,6 +9,26 @@ The service is deployed behind a reverse proxy that handles TLS. All management 
 
 ## Discovery
 
+### `GET /`
+
+Minimal public service discovery. No authentication.
+
+JSON (default unless the client prefers HTML):
+
+```json
+{
+  "service": "SSF Transmitter",
+  "version": "0.5.7",
+  "discovery": "/.well-known/ssf-configuration"
+}
+```
+
+Unknown paths return `404` with a hint to `/.well-known/ssf-configuration` (JSON or HTML via `Accept`).
+
+`GET /docs`, `/redoc`, and `/openapi.json` are disabled unless `SSF_ENABLE_OPENAPI=true` — see [Configuration](Configuration).
+
+---
+
 ### `GET /.well-known/ssf-configuration`
 
 Returns the SSF transmitter metadata document. Used by receivers to auto-configure the stream endpoint and JWKS URI.

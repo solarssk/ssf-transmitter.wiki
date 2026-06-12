@@ -111,6 +111,12 @@ The verification SET uses a `sub_id` with `format: opaque` (stream UUID), while 
 
 **Fix:** Upgrade to v0.5.3 or later — the `_primary_email()` helper falls back to the first email when no explicit `primary: true` is set.
 
+### Apple rejects RISC SET with `invalid_request`
+
+**Cause:** The event body inside `events` included a `subject` field. RISC lifecycle payloads must be `{}`; the user is identified only by the top-level `sub_id` claim.
+
+**Fix:** Upgrade to v0.5.7 or later.
+
 If you still see `updated=N` after upgrading, set `LOG_LEVEL=DEBUG` — the service now logs which specific field triggered the diff:
 ```
 Apple SCIM: field diff for userName=user@example.com — {'email': True}

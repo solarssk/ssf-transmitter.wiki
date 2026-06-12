@@ -26,6 +26,23 @@ A single `user.write` event can emit multiple SSF events simultaneously. For exa
 - `account-enabled` — the account has been re-activated
 - `account-purged` — the account has been permanently deleted
 
+## SET payload shape
+
+Each delivered SET is an RS256 JWT (`typ: secevent+jwt`). The affected user is identified by the **top-level** `sub_id` claim:
+
+```json
+{
+  "sub_id": { "format": "email", "email": "user@example.com" },
+  "events": {
+    "https://schemas.openid.net/secevent/risc/event-type/account-disabled": {}
+  }
+}
+```
+
+- **CAEP** events (`session-revoked`, `credential-change`) use an empty `{}` in `events`.
+- **RISC** lifecycle events (`account-disabled`, `account-enabled`, `account-purged`) also use an empty `{}` — do not put a `subject` inside the event body; strict receivers (including Apple) reject that as schema-invalid.
+- **Verification** SETs use `sub_id` with `format: opaque` (the stream UUID), not email.
+
 ## Unmapped events
 
 Events with no mapping (e.g. `authentik.core.auth.login`) are logged as:

@@ -41,6 +41,9 @@ All configuration is done through environment variables. Copy `.env.example` to 
 | `SSF_DATABASE_PATH` | `/app/data/ssf.db` | Path to the SQLite database file inside the container. |
 | `SSF_KEYS_DIR` | `/app/keys` | Directory where `private.pem` and `jwks.json` are stored. |
 | `SSF_ALLOW_CUSTOM_ISSUER` | `false` | Set `true` to suppress the startup warning when `SSF_ISSUER` differs from `SSF_BASE_URL`. Useful during migration from older deployments. |
+| `SSF_ENABLE_OPENAPI` | `false` | Set `true` to expose `/docs`, `/redoc`, and `/openapi.json`. Keep `false` on production deployments reachable from untrusted networks. |
+
+`APP_VERSION` is set automatically in published Docker images (shown on `GET /` and in the startup banner). Locally it defaults to `dev`.
 
 ## Apple SCIM sync (optional)
 

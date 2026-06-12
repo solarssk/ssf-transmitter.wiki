@@ -184,6 +184,12 @@ If it is not set:
 
 When `conflicts > 0`, a warning is logged with a link to [ABM Activity Centre](https://business.apple.com/main/activity). Email addresses in the warning are masked per `SSF_LOG_PII` setting. The affected users must accept an invitation in ABM Activity Centre to convert their personal Apple ID to a Managed Apple Account.
 
+## Sync behavior notes
+
+- User updates are sent to Apple with **SCIM PATCH** (partial update), not full PUT replacement.
+- On `409 Conflict` during create, the sync may recover by looking up an existing Apple user with the same `userName` (email). Recovery runs only when that Apple record has **no** `externalId` or the **same** `externalId` as the Authentik user — this prevents linking your Authentik user to someone else's managed Apple ID.
+- When `APPLE_SCIM_GROUP_ID` is set, membership is read from Authentik's group API (`/api/v3/core/groups/{pk}/`).
+
 ## Limitations
 
 - Syncs once per hour (or per `APPLE_SCIM_SYNC_INTERVAL`). New users in Authentik may take up to one interval to appear in ABM.

@@ -14,6 +14,7 @@ This page covers the operational security checklist for production deployments.
 | `/webhook/authentik` reachable only from the Authentik container | The webhook is Bearer-protected but only Authentik should POST to it |
 | `/ssf/streams` reachable only by authorised receivers | Management API is authenticated but defence-in-depth applies |
 | Mount `/app/keys` and `/app/data` to root-owned host paths | Signing key and receiver tokens must not be readable by other containers |
+| `SSF_ENABLE_OPENAPI=false` in production | Swagger UI and `/openapi.json` are off by default; enable only in dev or a trusted LAN |
 
 ## What this service does
 
