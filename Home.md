@@ -24,6 +24,7 @@ The repository `docs/` directory is canonical. This wiki mirrors those files and
 | Topic | Page |
 |---|---|
 | Deployment | [Deployment](Deployment) |
+| Synology + Authentik | [Synology Authentik Compose](Synology-Authentik-Compose) |
 | Configuration | [Configuration](Configuration) |
 | Upgrading | [Upgrading](Upgrading) |
 | Event mapping | [Event Mapping](Event-Mapping) |
@@ -37,4 +38,4 @@ The repository `docs/` directory is canonical. This wiki mirrors those files and
 
 See the latest repository release notes:
 
-- [v0.5.9 — Security hardening](https://github.com/solarssk/ssf-transmitter/releases/tag/v0.5.9)
+- [v0.5.10 — Stream recovery hardening](https://github.com/solarssk/ssf-transmitter/releases/tag/v0.5.10)
