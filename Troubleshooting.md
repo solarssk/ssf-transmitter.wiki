@@ -1,160 +1,128 @@
 # Troubleshooting
 
-## `unauthorized` when pulling the image
+## Startup / preflight
 
-**Cause:** The GHCR package visibility is private (separate setting from repository visibility).
+### Container exits immediately / restarts loop
 
-**Fix:** Go to `https://github.com/users/solarssk/packages/container/ssf-transmitter/settings` and set visibility to **Public**. Or log in on the host:
-
-```bash
-docker login ghcr.io
-# Username: your GitHub username
-# Password: GitHub personal access token with read:packages scope
-```
-
----
-
-## Container exits immediately on startup
-
-**Cause:** A required environment variable is missing or invalid.
-
-**Fix:** Check the logs:
+Preflight failed on a **critical** check (`❌`). Read logs:
 
 ```bash
-docker logs authentik-ssf
+docker compose logs ssf-transmitter --tail 100
 ```
 
-Look for lines starting with `❌` in the preflight output. The container exits with code 0 if any critical check fails — this is intentional (prevents Docker from restart-looping on a broken config).
+(Compose service name is `ssf-transmitter`; container name is `authentik-ssf` — either works with `docker logs authentik-ssf`.)
 
----
+Common causes:
 
-## Portainer deploy fails with status 500
+| Log message | Fix |
+|---|---|
+| `SSF_ISSUER` / `SSF_BASE_URL` not HTTPS | Use `https://` URLs |
+| `SSF_MANAGEMENT_TOKEN too short` | Min 32 characters |
+| `SSF_WEBHOOK_TOKEN` missing in bearer mode | Set token or switch mode |
+| Database not writable | Fix volume permissions on `/app/data` |
 
-**Cause:** Missing or misnamed environment variable. The `:?` syntax in the compose file causes a hard failure for any unset required variable.
+Undecryptable receiver tokens produce `⚠️` and **pause** streams — startup continues.
 
-**Fix:** Ensure these are set in `stack.env`:
-- `SSF_ISSUER`
-- `SSF_BASE_URL`
-- `SSF_MANAGEMENT_TOKEN`
-- `SSF_WEBHOOK_TOKEN` (if `SSF_WEBHOOK_AUTH_MODE=bearer`)
-- `SSF_WEBHOOK_SECRET` (if `SSF_WEBHOOK_AUTH_MODE=hmac`)
+### `undecryptable endpoint tokens and were paused`
 
----
+You rotated `SSF_MANAGEMENT_TOKEN` or added `SSF_TOKEN_ENCRYPTION_KEY` after the stream was created.
 
-## Webhook returns 401 (bearer mode)
-
-**Cause:** The `Authorization: Bearer <token>` header is missing or the token doesn't match `SSF_WEBHOOK_TOKEN`.
-
-**Fix:** Verify that the Authentik Webhook Header Mapping expression returns:
-
-```python
-return {"Authorization": "Bearer <SSF_WEBHOOK_TOKEN>"}
-```
-
-and that this mapping is attached to the notification transport used by your SSF notification rule.
-
----
-
-## Webhook returns 401 (hmac mode)
-
-**Cause:** The `X-Authentik-Signature` header doesn't match.
-
-**Fix:** Verify that `SSF_WEBHOOK_SECRET` in `stack.env` matches the HMAC secret configured in the Authentik Generic Webhook notification transport.
-
----
-
-## Apple returns `400 invalid_request` / `Invalid security event token`
-
-**Cause A — User not in Apple Business Manager:**
-The most common cause. Apple rejects SETs for email addresses that don't exist as managed Apple IDs in your ABM organisation. CAEP events only work for users who have been provisioned into ABM first.
-
-**Fix:** Set up [Apple SCIM Sync](Apple-SCIM-Sync) to provision Authentik users into ABM as managed Apple IDs. Test CAEP events only after users appear in ABM.
-
-**Cause B — Malformed SET JWT:**
-Apple may also reject the token if required JWT claims are missing or incorrect.
-
-Expected SET payload shape:
+1. Get a new receiver token from your SSF receiver (ABM).
+2. `PATCH /ssf/streams` with `delivery.endpoint_url_token` and `status: enabled`.
+3. Example body:
 
 ```json
 {
-  "iss": "https://idp.example.com/application/o/apple-id/",
-  "iat": 1716800000,
-  "jti": "550e8400-e29b-41d4-a716-446655440000",
-  "aud": ["https://federation.apple.com/feeds/business/caep/..."],
-  "sub_id": {
-    "format": "email",
-    "email": "user@example.com"
-  },
-  "events": {
-    "https://schemas.openid.net/secevent/caep/event-type/session-revoked": {}
+  "status": "enabled",
+  "delivery": {
+    "endpoint_url_token": "<new receiver token>"
   }
 }
 ```
+4. Or delete and re-create the stream.
 
-Required: `sub_id` at top level (SSF 1.0 §5.1), `typ: secevent+jwt` in JWT header, `kid` present, `aud` as single-element array, `exp` absent.
+## Stream / delivery
 
-To inspect what is being sent, set `LOG_LEVEL=DEBUG` — the service logs all SET claims (PII fields redacted) before each push.
+### `GET /ssf/status` returns `"disabled"`
 
----
+No stream configured. Register via `POST /ssf/streams` or ABM onboarding.
 
-## Apple verification SET accepted (202) but event SET rejected (400)
+### Stream `paused` after PATCH
 
-**Cause:** The verification SET used to register the stream passed, but actual CAEP event SETs fail. This is almost always because the user's email doesn't match a managed Apple ID in ABM (see Cause A above).
+Since v0.5.9 you cannot set `status: enabled` without a valid receiver token. Supply `delivery.endpoint_url_token` in the same PATCH.
 
-The verification SET uses a `sub_id` with `format: opaque` (stream UUID), while event SETs use `format: email`. Apple only validates the subject email against their user directory for CAEP events, not for the verification step.
+### Events not reaching Apple / receiver
 
----
+1. Check stream status is `enabled`.
+2. Check Authentik webhook fires (test notification).
+3. Check webhook auth: `SSF_WEBHOOK_AUTH_MODE=bearer` and Header Mapping in Authentik.
+4. Check logs for `delivered` / `failed` on `POST /webhook/authentik`.
+5. Verify receiver URL still passes SSRF validation and allowlist (`SSF_ALLOWED_RECEIVER_HOSTS`).
 
-## Apple SCIM sync shows `updated=N unchanged=0` on every sync
+### `502` on stream create
 
-**Cause:** Apple omits the `emails[].primary` flag from GET responses (RFC 7643 permits this). Older versions compared the primary email with `if e.get("primary")` which always returned `None` → email diff always `True` → unnecessary PUT every hour.
+Verification SET delivery to receiver failed. Stream is rolled back. Check receiver URL, token, and network egress.
 
-**Fix:** Upgrade to v0.5.3 or later — the `_primary_email()` helper falls back to the first email when no explicit `primary: true` is set.
+## Authentication
 
-### Apple rejects RISC SET with `invalid_request`
+### `401` on `/ssf/*`
 
-**Cause:** The event body inside `events` included a `subject` field. RISC lifecycle payloads must be `{}`; the user is identified only by the top-level `sub_id` claim.
+Missing or malformed `Authorization: Bearer` header.
 
-**Fix:** Upgrade to v0.5.7 or later.
+### `403` on `/ssf/*`
 
-If you still see `updated=N` after upgrading, set `LOG_LEVEL=DEBUG` — the service now logs which specific field triggered the diff:
+Wrong `SSF_MANAGEMENT_TOKEN`.
+
+### `429` on management API
+
+Rate limit exceeded (failed auth or stream PATCH/create limits). Wait one minute or check if a scanner is hitting the API.
+
+### `401` on `/apple-scim/status` (v0.5.9+)
+
+This endpoint now requires management Bearer token:
+
+```bash
+curl -H "Authorization: Bearer $SSF_MANAGEMENT_TOKEN" \
+  https://idp.example.com/shared-signals/apple-scim/status
 ```
-Apple SCIM: field diff for userName=user@example.com — {'email': True}
+
+OAuth `/apple-scim/authorize` and `/callback` remain public.
+
+## Webhook
+
+### Authentik webhook returns 401
+
+- **Bearer mode:** Header Mapping must send `Authorization: Bearer <SSF_WEBHOOK_TOKEN>`.
+- **HMAC mode:** `SSF_WEBHOOK_AUTH_MODE=hmac` and matching `SSF_WEBHOOK_SECRET`.
+
+### Events ignored (`unmapped_event`)
+
+Authentik action has no SSF mapping. See [Event-Mapping.md](Event-Mapping.md).
+
+## Proxy / networking
+
+### Wrong client IP in logs / rate limits affect all users
+
+Set `SSF_FORWARDED_ALLOW_IPS` to your reverse proxy subnet. Default `127.0.0.1` ignores `X-Forwarded-For` from NPM.
+
+### 404 on public URLs
+
+Check `SSF_ROOT_PATH` matches nginx location (`/shared-signals`) and `SSF_BASE_URL` includes the same path.
+
+## Apple SCIM
+
+### SCIM sync not running
+
+All of `APPLE_SCIM_CLIENT_ID`, `APPLE_SCIM_CLIENT_SECRET`, `AUTHENTIK_URL`, `AUTHENTIK_TOKEN` must be set.
+
+### 409 / duplicate users
+
+See changelog for 409 recovery rules. Use `APPLE_SCIM_GROUP_ID` to limit scope.
+
+## Health checks
+
+```bash
+curl -s https://idp.example.com/shared-signals/.well-known/ssf-configuration | jq .
+curl -s -H "Authorization: Bearer $SSF_MANAGEMENT_TOKEN" \
+  https://idp.example.com/shared-signals/ssf/status | jq .
 ```
-
----
-
-## Apple SCIM sync shows `conflicts=N`
-
-**Cause:** Some users have a personal Apple ID using the same email address that you're trying to provision as a Managed Apple Account. Apple cannot automatically convert personal accounts.
-
-**Fix:**
-1. Go to **Apple Business Manager → Settings → Activity Centre**
-2. Accept the pending invitations for the affected users
-3. Each user will receive an email asking them to convert their account — they must accept it
-
-Alternatively, the user can go to [appleid.apple.com](https://appleid.apple.com) and remove the `@yourdomain.com` email as a custom domain alias from their personal Apple ID.
-
----
-
-## Preflight fails on startup
-
-Read the ✅/⚠️/❌ lines in the container logs:
-
-| Symbol | Meaning |
-|---|---|
-| ✅ | Check passed |
-| ⚠️ | Warning — non-fatal, service starts but something may not work |
-| ❌ | Error — service will exit after printing all checks |
-
-Common ❌ causes:
-- `SSF_MANAGEMENT_TOKEN too short` → token is less than 32 characters
-- `Database dir not writable` → volume mount permissions issue; run `chown -R 10001:10001 /path/to/data`
-- `SSF_WEBHOOK_TOKEN NOT SET` → required in bearer mode but not set in `stack.env`
-
-Common ⚠️ causes:
-- `Signing key not found — will be generated` → normal on first start
-- `Apple SCIM disabled — missing: ...` → SCIM env vars not set; SSF/CAEP still works
-- `SSF_ISSUER differs from SSF_BASE_URL` → set both to the same value (e.g. `https://idp.example.com/shared-signals`), or set `SSF_ALLOW_CUSTOM_ISSUER=true` to suppress during migration
-- `SSF_ISSUER looks like an Authentik OIDC application URL` → `SSF_ISSUER` should be the transmitter's public URL, not `https://idp.example.com/application/o/...`
-- `SSF_ALLOW_UNSIGNED_WEBHOOK DEPRECATED` → replace with `SSF_WEBHOOK_AUTH_MODE=unsigned` in `stack.env`

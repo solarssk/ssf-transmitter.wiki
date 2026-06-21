@@ -1,44 +1,40 @@
 # SSF Transmitter — Documentation
 
-**SSF Transmitter** bridges [Authentik](https://goauthentik.io) and security event receivers (primarily Apple Business Manager) using the [OpenID Shared Signals Framework](https://openid.net/specs/openid-sharedsignals-framework-1_0.html) (SSF) and [CAEP](https://openid.net/specs/openid-caep-1_0.html).
+**SSF Transmitter** bridges Authentik and security event receivers (primarily Apple Business Manager) using the [OpenID Shared Signals Framework](https://openid.net/specs/openid-sharedsignals-framework-1_0.html).
 
-## What it does
+It currently emits CAEP events for:
 
-When a user in Authentik logs out, changes their password, gets disabled, or is deleted, SSF Transmitter converts that event into a signed Security Event Token (SET) JWT and pushes it to registered receivers over HTTPS.
+- Authentik logout
+- Password change
 
-```
-Authentik user event
-        │
-        ▼
-  POST /webhook/authentik
-        │
-        ▼
-  Event mapping (CAEP/RISC)
-        │
-        ▼
-  RS256-signed SET JWT
-        │
-        ▼
-  POST to receiver (e.g. Apple Business Manager)
-```
+RISC lifecycle events (`account-disabled`, `account-enabled`, `account-purged`) are **not** currently emitted.
 
-**SSF** (Shared Signals Framework) is an OpenID standard for pushing security events between systems.
-**CAEP** (Continuous Access Evaluation Profile) defines specific event types like session-revoked and credential-change.
-**RISC** (Risk and Incident Sharing) defines events like account-disabled and account-purged.
+A **stream** is the receiver configuration stored in SQLite: receiver URL, receiver bearer token, requested events, and current status.
+
+## Source of truth
+
+The repository `docs/` directory is canonical. This wiki mirrors those files and should be synced from the repo when documentation changes:
+
+- [Repository docs index](https://github.com/solarssk/ssf-transmitter/blob/main/docs/README.md)
+- [README](https://github.com/solarssk/ssf-transmitter/blob/main/README.md)
+- [SECURITY.md](https://github.com/solarssk/ssf-transmitter/blob/main/SECURITY.md)
 
 ## Pages
 
-| Topic | Description |
+| Topic | Page |
 |---|---|
-| [Deployment](Deployment) | Installation on Synology, Docker Compose, Nginx, Authentik setup |
-| [Configuration](Configuration) | All environment variables with descriptions |
-| [Event Mapping](Event-Mapping) | Authentik events → SSF/CAEP/RISC event types |
-| [Key Management](Key-Management) | RSA key generation, backup, and rotation |
-| [Apple SCIM Sync](Apple-SCIM-Sync) | Optional user provisioning from Authentik to Apple Business Manager |
-| [Security Notes](Security-Notes) | Production checklist and what this service does/does not do |
-| [Troubleshooting](Troubleshooting) | Common errors and fixes |
-| [API Reference](API-Reference) | All HTTP endpoints with request/response examples |
+| Deployment | [Deployment](Deployment) |
+| Configuration | [Configuration](Configuration) |
+| Upgrading | [Upgrading](Upgrading) |
+| Event mapping | [Event Mapping](Event-Mapping) |
+| Key management | [Key Management](Key-Management) |
+| Apple SCIM sync | [Apple SCIM Sync](Apple-SCIM-Sync) |
+| Security checklist | [Security Notes](Security-Notes) |
+| Troubleshooting | [Troubleshooting](Troubleshooting) |
+| API reference | [API Reference](API-Reference) |
 
-## Repository
+## Current release
 
-Source code, issues, and releases: [github.com/solarssk/ssf-transmitter](https://github.com/solarssk/ssf-transmitter)
+See the latest repository release notes:
+
+- [v0.5.9 — Security hardening](https://github.com/solarssk/ssf-transmitter/releases/tag/v0.5.9)

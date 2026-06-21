@@ -1,35 +1,40 @@
 # Security Notes
 
-For the full threat model, trust boundaries, and vulnerability disclosure process see [SECURITY.md](https://github.com/solarssk/ssf-transmitter/blob/main/SECURITY.md) in the repository.
+Operator checklist for production. Full threat model: [SECURITY.md](../SECURITY.md).
 
-This page covers the operational security checklist for production deployments.
+## Before go-live
 
-## Production requirements
+- [ ] TLS at reverse proxy; container not exposed on `0.0.0.0:8000` publicly
+- [ ] `SSF_MANAGEMENT_TOKEN` and `SSF_WEBHOOK_TOKEN` ≥ 32 chars, **different values**
+- [ ] `SSF_WEBHOOK_AUTH_MODE=bearer` (not `unsigned`)
+- [ ] `SSF_FORWARDED_ALLOW_IPS` set to proxy subnet (not `*` in production)
+- [ ] `SSF_ISSUER` and `SSF_BASE_URL` are HTTPS
+- [ ] `/app/keys` and `/app/data` on root-owned volumes, backed up
+- [ ] `SSF_ENABLE_OPENAPI=false` on internet-facing deployments
+- [ ] Webhook URL uses internal Docker DNS (`authentik-ssf:8000`), not public URL
+- [ ] Secrets in `stack.env` only — never in compose YAML or git
 
-| Requirement | Why |
+## v0.5.9 hardening
+
+| Feature | Operator action |
 |---|---|
-| Run behind a TLS-terminating reverse proxy (Nginx, Caddy) | All traffic must be HTTPS; the container speaks plain HTTP internally |
-| `SSF_MANAGEMENT_TOKEN` ≥ 32 random characters | Guards stream create/update/delete endpoints |
-| `SSF_WEBHOOK_TOKEN` ≥ 32 random characters (bearer mode) | Authenticates Authentik webhook requests |
-| `/webhook/authentik` reachable only from the Authentik container | The webhook is Bearer-protected but only Authentik should POST to it |
-| `/ssf/streams` reachable only by authorised receivers | Management API is authenticated but defence-in-depth applies |
-| Mount `/app/keys` and `/app/data` to root-owned host paths | Signing key and receiver tokens must not be readable by other containers |
-| `SSF_ENABLE_OPENAPI=false` in production | Swagger UI and `/openapi.json` are off by default; enable only in dev or a trusted LAN |
+| Receiver token encryption | Automatic; protect `/app/data` volume |
+| `SSF_ALLOWED_RECEIVER_HOSTS` | Optional allowlist for receiver hostnames |
+| Rate limiting | In-app limits on webhook and management API; add nginx `limit_req` too |
+| Security headers | Automatic on all responses |
+| Undecryptable tokens | Startup pauses stream; re-register with new token |
 
-## What this service does
+## Token rotation rules
 
-- Signs and pushes Security Event Tokens (SETs) to registered receivers via HTTPS POST
-- Authenticates Authentik webhook requests (Bearer token by default; HMAC-SHA256 in legacy mode)
-- Validates receiver endpoint URLs against SSRF: blocks RFC 1918, loopback, link-local, and unresolvable hostnames
-- Re-validates receiver endpoint DNS before every push (DNS rebinding protection)
-- Masks email addresses in logs by default (`SSF_LOG_PII=false`)
-- Enforces strict Pydantic validation on all management API inputs
-- Limits webhook request body to 64 KiB
+| Rotate | Consequence |
+|---|---|
+| `SSF_MANAGEMENT_TOKEN` | May pause stream; re-register receiver token |
+| `SSF_TOKEN_ENCRYPTION_KEY` | Pauses streams encrypted with old key |
+| `SSF_WEBHOOK_TOKEN` | Update Authentik Header Mapping only |
+| RSA key in `/app/keys` | Receivers refresh JWKS; no stream re-register |
 
-## What this service does not do
+See [Key-Management.md](Key-Management.md).
 
-- Encrypt receiver tokens at rest — stored in plaintext SQLite; protect the data volume
-- Provide rate limiting — delegate to the reverse proxy in front
-- Rotate signing keys automatically
-- Support multiple simultaneous streams (single-stream design)
-- Provide an admin panel — all configuration is environment variables
+## Reporting vulnerabilities
+
+Private advisory: https://github.com/solarssk/ssf-transmitter/security/advisories/new

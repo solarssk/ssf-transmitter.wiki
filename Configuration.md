@@ -1,112 +1,94 @@
 # Configuration
 
-All configuration is done through environment variables. Copy `.env.example` to `stack.env` and edit.
+All settings are environment variables. Copy [`.env.example`](../.env.example) to `stack.env` and fill in values. Never commit secrets.
 
 ## Required
 
 | Variable | Description |
 |---|---|
-| `SSF_ISSUER` | Public base URL of this SSF transmitter used as the `iss` claim in all signed JWTs. **Recommended:** set to the same value as `SSF_BASE_URL`. If set to an Authentik OIDC application URL a startup warning is logged. Example: `https://idp.example.com/shared-signals` |
-| `SSF_BASE_URL` | Public base URL where this service is reachable by SSF receivers. Example: `https://idp.example.com/shared-signals` |
-| `SSF_MANAGEMENT_TOKEN` | Bearer token protecting all `/ssf/*` management endpoints. Minimum 32 characters. Generate with `openssl rand -hex 32`. |
+| `SSF_ISSUER` | Public issuer URL used in JWT `iss` (must be **HTTPS**). **Set to the same value as `SSF_BASE_URL`** (the transmitter public URL). Authentik OIDC application URLs (`/application/o/...`) trigger a startup warning. |
+| `SSF_BASE_URL` | Public base URL where this service is reachable (must be **HTTPS**), e.g. `https://idp.example.com/shared-signals` |
+| `SSF_MANAGEMENT_TOKEN` | Bearer token for all `/ssf/*` and protected Apple SCIM admin endpoints (min 32 chars). Generate: `openssl rand -hex 32` |
+| `SSF_WEBHOOK_TOKEN` | Bearer token for Authentik webhook (`SSF_WEBHOOK_AUTH_MODE=bearer`, default). **Do not reuse** `SSF_MANAGEMENT_TOKEN`. |
 
 ## Webhook authentication
 
 | Variable | Default | Description |
 |---|---|---|
-| `SSF_WEBHOOK_AUTH_MODE` | `bearer` | Authentication mode for the Authentik webhook. See modes below. |
-| `SSF_WEBHOOK_TOKEN` | — | Required in `bearer` mode. Token Authentik sends as `Authorization: Bearer <token>`. Minimum 32 characters. |
-| `SSF_WEBHOOK_SECRET` | — | Required in `hmac` mode. Secret used to verify `X-Authentik-Signature`. |
+| `SSF_WEBHOOK_AUTH_MODE` | `bearer` | `bearer` (recommended), `hmac` (legacy), or `unsigned` (dev/lab only) |
+| `SSF_WEBHOOK_SECRET` | — | Required only when `SSF_WEBHOOK_AUTH_MODE=hmac` |
 
-### Webhook auth modes
+Configure Authentik Generic Webhook with a Header Mapping:
 
-**`bearer`** (recommended) — Authentik sends `Authorization: Bearer <SSF_WEBHOOK_TOKEN>` via a Webhook Header Mapping property mapping. Requires `SSF_WEBHOOK_TOKEN`.
+- Name: `Authorization`
+- Value: `Bearer <SSF_WEBHOOK_TOKEN>`
 
-**`hmac`** (legacy) — Authentik signs each request with HMAC-SHA256 and sends `X-Authentik-Signature: sha256=<hmac>`. Requires `SSF_WEBHOOK_SECRET`.
+Older deployments that still use `X-Authentik-Signature` must keep `SSF_WEBHOOK_AUTH_MODE=hmac` and `SSF_WEBHOOK_SECRET` explicitly set during upgrades.
 
-**`unsigned`** (development only) — No authentication. Logs a loud warning on every request. Do not use in production.
-
-> **Why two separate tokens?**
-> `SSF_MANAGEMENT_TOKEN` guards the stream management API (`/ssf/*`) used by receivers.
-> `SSF_WEBHOOK_TOKEN` guards the Authentik webhook (`/webhook/authentik`) used by Authentik.
-> Keeping them separate limits blast radius: if the webhook token is ever leaked, the receiver-facing management API remains protected.
-
-## Optional
+## Paths and ports
 
 | Variable | Default | Description |
 |---|---|---|
-| `SSF_ROOT_PATH` | `` (empty) | URL path prefix when running behind a reverse proxy sub-path. Example: `/shared-signals` |
-| `SSF_HOST_PORT` | `62107` | Host port exposed by Docker. |
-| `SSF_CONTAINER_PORT` | `8000` | Port the container listens on internally. |
-| `SSF_DATABASE_PATH` | `/app/data/ssf.db` | Path to the SQLite database file inside the container. |
-| `SSF_KEYS_DIR` | `/app/keys` | Directory where `private.pem` and `jwks.json` are stored. |
-| `SSF_ALLOW_CUSTOM_ISSUER` | `false` | Set `true` to suppress the startup warning when `SSF_ISSUER` differs from `SSF_BASE_URL`. Useful during migration from older deployments. |
-| `SSF_ENABLE_OPENAPI` | `false` | Set `true` to expose `/docs`, `/redoc`, and `/openapi.json`. Keep `false` on production deployments reachable from untrusted networks. |
+| `SSF_ROOT_PATH` | empty | URL prefix when served under a sub-path, e.g. `/shared-signals` |
+| `SSF_HOST_PORT` | `62107` | Host port published by Docker (compose examples) |
+| `SSF_CONTAINER_PORT` | `8000` | Port the app listens on inside the container |
 
-`APP_VERSION` is set automatically in published Docker images (shown on `GET /` and in the startup banner). Locally it defaults to `dev`.
+## Logging
 
-## Apple SCIM sync (optional)
+| Variable | Default | Description |
+|---|---|---|
+| `SSF_LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING`, `ERROR` |
+| `LOG_LEVEL` | — | Legacy alias; `SSF_LOG_LEVEL` takes precedence when set |
+| `SSF_LOG_COLOR` | `false` | ANSI colours in logs (useful in Portainer) |
+| `SSF_LOG_PII` | `false` | When `false`, emails in logs are pseudonymised |
 
-When all four required fields are set the service syncs users from Authentik to Apple Business Manager once per hour. Leave unset to disable SCIM entirely — SSF/CAEP features work independently.
+## Security (optional, v0.5.9+)
+
+| Variable | Default | Description |
+|---|---|---|
+| `SSF_FORWARDED_ALLOW_IPS` | `127.0.0.1` | Trusted reverse-proxy IPs/CIDRs for `X-Forwarded-For` (Uvicorn). **Set to your proxy subnet** when behind NPM/Caddy/Traefik. |
+| `SSF_ALLOWED_RECEIVER_HOSTS` | unset | Comma-separated allowlist of receiver hostnames for stream `endpoint_url`. Unset = any public host (private IPs always blocked). |
+| `SSF_TOKEN_ENCRYPTION_KEY` | unset | Dedicated Fernet key for receiver tokens in SQLite. When unset, derived from `SSF_MANAGEMENT_TOKEN`. See [Key Management](Key-Management.md). |
+| `SSF_PII_PEPPER` | unset | HMAC key for log pseudonymisation. Falls back to `SSF_MANAGEMENT_TOKEN` with a startup warning. |
+| `SSF_ENABLE_OPENAPI` | `false` | Expose `/docs`, `/redoc`, `/openapi.json` (dev/trusted LAN only) |
+
+### `SSF_FORWARDED_ALLOW_IPS` examples
+
+```env
+# Nginx Proxy Manager on Docker bridge 172.16.3.0/24
+SSF_FORWARDED_ALLOW_IPS=172.16.3.0/24
+
+# Single proxy container IP
+SSF_FORWARDED_ALLOW_IPS=172.17.0.2
+```
+
+Default `127.0.0.1` is correct only when nothing forwards `X-Forwarded-For` from outside the container.
+
+### `SSF_TOKEN_ENCRYPTION_KEY` — when to set
+
+| Situation | Action |
+|---|---|
+| **New install**, before registering a stream | Optional but recommended — set once and keep |
+| **Existing install** with ABM/stream already working | **Do not add** unless you plan to re-register the stream |
+| Rotating `SSF_MANAGEMENT_TOKEN` | Expect paused streams; re-register with `delivery.endpoint_url_token` before setting `status: enabled` |
+
+## Apple SCIM (optional)
 
 | Variable | Description |
 |---|---|
-| `APPLE_SCIM_CLIENT_ID` | Client ID from ABM → Settings → Directory Sync |
-| `APPLE_SCIM_CLIENT_SECRET` | Client secret from ABM. Expires every 6/9/12 months — regenerate in ABM and update here. |
-| `AUTHENTIK_URL` | Base URL of your Authentik instance. Example: `https://idp.example.com` |
-| `AUTHENTIK_TOKEN` | Authentik API token with read access to users. Create in Authentik: Admin → Directory → Tokens → Create (type: API). Use a dedicated service account, not your personal admin account. |
-| `APPLE_SCIM_GROUP_ID` | (Optional) Authentik group UUID. If set, only members of this group are synced. Leave unset to sync all active users. |
-| `APPLE_SCIM_SYNC_INTERVAL` | (Optional) Seconds between syncs. Default: `3600` (1 hour). |
-| `APPLE_SCIM_ALERT_WEBHOOK_URL` | (Optional) HTTPS URL to POST a JSON alert when re-authorization is needed or the client secret has expired. Works with Ntfy, Slack, n8n, Make, Uptime Kuma push, etc. See [Apple SCIM Sync — Alert webhook](Apple-SCIM-Sync#alert-webhook) for details. |
+| `APPLE_SCIM_CLIENT_ID` | SCIM client ID from Apple Business Manager |
+| `APPLE_SCIM_CLIENT_SECRET` | SCIM client secret (expires every 6/9/12 months) |
+| `AUTHENTIK_URL` | Authentik base URL |
+| `AUTHENTIK_TOKEN` | Authentik API token |
+| `APPLE_SCIM_GROUP_ID` | Optional Authentik group UUID — sync only group members |
+| `APPLE_SCIM_SYNC_INTERVAL` | Seconds between syncs (default `3600`) |
+| `APPLE_SCIM_ALERT_WEBHOOK_URL` | Webhook for re-auth / secret-expiry alerts |
 
-## Logging and security
+## Storage paths (inside container)
 
 | Variable | Default | Description |
 |---|---|---|
-| `LOG_LEVEL` | `INFO` | Log verbosity: `DEBUG`, `INFO`, `WARNING`, `ERROR`. Set `DEBUG` to log decoded SET JWT claims (PII fields redacted) and SCIM field-level diffs. Docker healthcheck hits are suppressed at all log levels. |
-| `SSF_LOG_COLOR` | `false` | Set `true` to enable ANSI-coloured log output. Portainer renders ANSI codes — useful for quick visual triage. Requires the `colorlog` package (included in the image). Falls back to plain text if unavailable. |
-| `SSF_LOG_PII` | `false` | When `false`, email addresses in logs are replaced by `[pii:<sha256[:8]>]`. Set `true` only in controlled debug environments. |
-| `SSF_PII_PEPPER` | — | Secret key for the email pseudonymisation HMAC. Falls back to `SSF_MANAGEMENT_TOKEN` if unset — startup logs a `⚠️` warning when this happens. Set a dedicated value to keep PII pseudonymisation independent of the management credential. Generate with `openssl rand -hex 32`. |
-| `SSF_FORWARDED_ALLOW_IPS` | `*` | Comma-separated IPs/CIDRs trusted for `X-Forwarded-For` headers (passed to Uvicorn `--forwarded-allow-ips`). Defaults to `*` for Docker network compatibility. Restrict to your reverse proxy subnet for hardened deployments, e.g. `172.18.0.0/16` for Nginx Proxy Manager on a Docker bridge. |
-| `SSF_ALLOW_UNSIGNED_WEBHOOK` | `false` | **Deprecated** — use `SSF_WEBHOOK_AUTH_MODE=unsigned` instead. Kept for backward compatibility; logs a startup warning. Will be removed in a future release. |
+| `SSF_DATABASE_PATH` | `/app/data/ssf.db` | SQLite database (streams, SCIM tokens) |
+| `SSF_KEYS_DIR` | `/app/keys` | RS256 private key + JWKS |
 
-## Startup preflight
-
-On every container start, the service logs a ✅/⚠️/❌ line for each item before accepting requests:
-
-```
-── SSF Transmitter preflight  v0.3.0 ──
-  ✅ SSF_ISSUER            https://idp.example.com/shared-signals
-  ✅ SSF_BASE_URL           https://idp.example.com/shared-signals
-  ✅ SSF_MANAGEMENT_TOKEN   configured (48 chars)
-  ✅ SSF_WEBHOOK_AUTH_MODE  bearer
-  ✅ SSF_WEBHOOK_TOKEN      configured (36 chars)
-  ✅ Signing key            /app/keys/private.pem (exists)
-  ✅ JWKS                   /app/keys/jwks.json (exists)
-  ✅ Database               /app/data/ssf.db (exists)
-  ⚠️  Apple SCIM             disabled — missing: APPLE_SCIM_CLIENT_ID, APPLE_SCIM_CLIENT_SECRET
-── preflight OK — starting ──
-```
-
-Common ⚠️ warnings that don't stop the service:
-
-- `SSF_ISSUER differs from SSF_BASE_URL` — set `SSF_ALLOW_CUSTOM_ISSUER=true` to suppress during migration, or align the values
-- `SSF_ISSUER looks like an Authentik OIDC application URL` — `SSF_ISSUER` should be the transmitter's public URL, not the Authentik OIDC issuer
-- `SSF_ALLOW_UNSIGNED_WEBHOOK DEPRECATED` — migrate to `SSF_WEBHOOK_AUTH_MODE=unsigned`
-
-If any ❌ check fails, the container exits with code **0**. Docker's `restart: unless-stopped` will **not** restart it automatically — this is intentional. Fix the configuration error and start the container manually.
-
-## Health check
-
-The image includes a built-in `HEALTHCHECK` polling `GET /jwks.json` every 30 seconds. Portainer shows **(healthy)**/**(unhealthy)** next to the container. No `curl` or `wget` needed — uses Python stdlib.
-
-If you need `depends_on: condition: service_healthy` in Compose:
-
-```yaml
-healthcheck:
-  test: ["CMD-SHELL", "python3 -c \"import urllib.request,os; urllib.request.urlopen('http://localhost:' + os.getenv('SSF_CONTAINER_PORT','8000') + '/jwks.json', timeout=4)\""]
-  interval: 30s
-  timeout: 5s
-  start_period: 15s
-  retries: 3
-```
+Mount both volumes persistently. See [Key Management](Key-Management.md).

@@ -1,55 +1,69 @@
 # Key Management
 
-## How the key is generated
+## Secrets overview
 
-On first startup, if `private.pem` or `jwks.json` are missing from `SSF_KEYS_DIR`, the service generates a new **RS256 4096-bit RSA key pair** and writes two files:
+| Secret | Purpose | Stored |
+|---|---|---|
+| `SSF_MANAGEMENT_TOKEN` | Protects `/ssf/*`, `/apple-scim/status`, `/apple-scim/sync` | Env only |
+| `SSF_WEBHOOK_TOKEN` | Authentik webhook auth (bearer mode) | Env only |
+| `SSF_WEBHOOK_SECRET` | Authentik webhook auth (HMAC legacy) | Env only |
+| `SSF_PII_PEPPER` | Log email pseudonymisation | Env only |
+| `SSF_TOKEN_ENCRYPTION_KEY` | Encrypt receiver tokens in SQLite | Env only |
+| RSA private key | Sign SET JWTs | `/app/keys/private.pem` |
+| Receiver bearer token | Authenticate push to ABM/receiver | SQLite (encrypted at rest since v0.5.9) |
 
-```
-/app/keys/
-├── private.pem    ← RSA private key, chmod 0600
-└── jwks.json      ← Public JWKS served at /jwks.json
-```
-
-The key is generated once and never regenerated automatically as long as both files exist.
-
-## Backup
-
-**Back up `private.pem` before it leaves the initial container start.**
-
-If the key is lost:
-- All previously issued SET JWTs become unverifiable by receivers (the `kid` in the JWT header won't match any key in JWKS)
-- Receivers will reject events until you rotate the key and they re-fetch the new JWKS
-
-Store the backup in a secrets manager or encrypted offline storage — never in plain text alongside the compose file.
-
-## Volume mount
-
-The `keys/` directory must be mounted as a Docker volume so the key survives container restarts and image updates:
-
-```yaml
-volumes:
-  - /volume2/docker/authentik/shared-signals/keys:/app/keys
-```
-
-The host path (`/volume2/docker/authentik/shared-signals/keys`) must be **owned by root** and not readable by other containers. The container runs as UID 10001 (`appuser`) — Docker will handle permissions on the mount.
-
-## Key rotation
-
-1. Stop the container
-2. Delete the keys directory contents: `rm /volume2/docker/authentik/shared-signals/keys/*`
-3. Start the container — a new key pair is generated on startup
-4. Notify receivers to re-fetch JWKS
-
-For Apple Business Manager: after key rotation you may need to re-register the SSF stream because Apple caches your JWKS. Check Apple's Business Manager settings for any stream errors.
-
-## File permissions
-
-The private key is created with `chmod 0600` (readable only by the owning user). The container runs as a non-root user (UID 10001, `appuser`). This prevents other processes in the container from reading the key.
-
-Verify on the host:
+Generate random secrets:
 
 ```bash
-ls -la /volume2/docker/authentik/shared-signals/keys/
-# -rw------- 1 root root ... private.pem
-# -rw-r--r-- 1 root root ... jwks.json
+openssl rand -hex 32
 ```
+
+**Never reuse** `SSF_MANAGEMENT_TOKEN` as `SSF_WEBHOOK_TOKEN` — they protect different boundaries.
+
+## RS256 signing key (`/app/keys`)
+
+- Created automatically on first start (`chmod 0600`).
+- **Backup** before upgrades or host migration.
+- **Rotation:** stop container → remove `private.pem` and `jwks.json` → start (new key pair). Receivers re-fetch JWKS.
+- Compromise: rotate immediately; receivers may need to refresh trusted keys.
+
+## Receiver token encryption (v0.5.9+)
+
+Receiver endpoint tokens in SQLite are Fernet-encrypted with prefix `fernet1:`.
+
+| Key source | When |
+|---|---|
+| `SSF_TOKEN_ENCRYPTION_KEY` | Set explicitly (recommended for **new** installs) |
+| Derived from `SSF_MANAGEMENT_TOKEN` | Default when encryption key unset |
+
+### Existing deployment (stream already registered)
+
+- **Leave `SSF_TOKEN_ENCRYPTION_KEY` unset** unless you will re-register the stream.
+- **Do not rotate** `SSF_MANAGEMENT_TOKEN` without re-registering the stream with a new `delivery.endpoint_url_token`.
+
+### New deployment
+
+1. Generate `SSF_TOKEN_ENCRYPTION_KEY` and add to `stack.env`.
+2. Start container.
+3. Register stream (`POST /ssf/streams`).
+
+### After rotation
+
+If startup logs show paused streams due to undecryptable tokens:
+
+1. Obtain new receiver token from ABM/receiver.
+2. `PATCH /ssf/streams` with new `delivery.endpoint_url_token` and `status: enabled`.
+
+## `SSF_PII_PEPPER`
+
+Optional. When unset, logs use a key derived from `SSF_MANAGEMENT_TOKEN` (startup warning). Set a dedicated pepper in production.
+
+## Backup checklist
+
+```text
+/volume/.../ssf-keys/     → private.pem, jwks.json
+/volume/.../ssf-data/     → ssf.db
+stack.env                 → all tokens (secure store, not in git)
+```
+
+Restore both volumes together when migrating hosts.

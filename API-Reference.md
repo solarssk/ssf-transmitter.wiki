@@ -1,9 +1,11 @@
 # API Reference
 
 All endpoints are served under `SSF_BASE_URL` (e.g. `https://idp.example.com/shared-signals`).
-The service is deployed behind a reverse proxy that handles TLS. All management endpoints require `Authorization: Bearer <SSF_MANAGEMENT_TOKEN>`.
+The service is typically deployed behind a reverse proxy that handles TLS.
 
-> Canonical source: [`docs/API.md`](https://github.com/solarssk/ssf-transmitter/blob/main/docs/API.md) in the repository — update both when adding endpoints.
+All management endpoints require `Authorization: Bearer <SSF_MANAGEMENT_TOKEN>`.
+
+Unknown paths return `404` with a JSON or HTML body that points to `/.well-known/ssf-configuration` (content negotiation via `Accept`).
 
 ---
 
@@ -11,27 +13,25 @@ The service is deployed behind a reverse proxy that handles TLS. All management 
 
 ### `GET /`
 
-Minimal public service discovery. No authentication.
+Minimal public service discovery. No authentication required.
 
-JSON (default unless the client prefers HTML):
+Returns HTML when `Accept` includes `text/html` (and not JSON-only); otherwise JSON:
 
 ```json
 {
   "service": "SSF Transmitter",
-  "version": "0.5.7",
+  "version": "0.5.9",
   "discovery": "/.well-known/ssf-configuration"
 }
 ```
 
-Unknown paths return `404` with a hint to `/.well-known/ssf-configuration` (JSON or HTML via `Accept`).
-
-`GET /docs`, `/redoc`, and `/openapi.json` are disabled unless `SSF_ENABLE_OPENAPI=true` — see [Configuration](Configuration).
+`version` comes from the `APP_VERSION` environment variable (`dev` when unset; set at Docker image build time).
 
 ---
 
 ### `GET /.well-known/ssf-configuration`
 
-Returns the SSF transmitter metadata document. Used by receivers to auto-configure the stream endpoint and JWKS URI.
+Returns the SSF transmitter metadata document. Public — no authentication required.
 
 **Response**
 ```json
@@ -46,6 +46,7 @@ Returns the SSF transmitter metadata document. Used by receivers to auto-configu
   "remove_subject_endpoint": "https://idp.example.com/shared-signals/ssf/streams/subjects:remove",
   "status_endpoint": "https://idp.example.com/shared-signals/ssf/status",
   "verification_endpoint": "https://idp.example.com/shared-signals/ssf/verification",
+  "authorization_schemes": [{"spec_urn": "urn:ietf:rfc:6750"}],
   "critical_subject_members": [],
   "spec_version": "1_0"
 }
@@ -55,7 +56,7 @@ Returns the SSF transmitter metadata document. Used by receivers to auto-configu
 
 ### `GET /jwks.json`
 
-Returns the public JWKS used to verify RS256-signed SET JWTs issued by this service.
+Returns the public JWKS used to verify RS256-signed SET JWTs. Public — no authentication required.
 
 **Response**
 ```json
@@ -77,22 +78,23 @@ Returns the public JWKS used to verify RS256-signed SET JWTs issued by this serv
 
 ## Stream Management
 
-The service supports one active stream at a time. Creating a new stream replaces any existing one.
-All stream endpoints require `Authorization: Bearer <SSF_MANAGEMENT_TOKEN>`.
+SSF Transmitter 1.0 supports **one active stream per container**. Registering a new stream replaces the existing stream. Multi-stream support is planned for v1.1.
+
+All stream management endpoints require `Authorization: Bearer <SSF_MANAGEMENT_TOKEN>`.
 
 ### `POST /ssf/streams`
 
-Creates a stream. The receiver calls this endpoint to register its push delivery URL and token.
+Registers an SSF push stream. The receiver calls this to configure where SETs are delivered.
 
-**Request body:**
+**Request body**
 
 | Field | Required | Notes |
 |---|---|---|
-| `delivery.endpoint_url` | Yes | URL where SETs will be pushed |
-| `delivery.endpoint_url_token` | Yes | Bearer token included in SET push requests |
-| `aud` | Yes | Audience value used in JWT `aud` claim |
-| `events_requested` | No | List of event URIs the receiver wants. Only events in this list are pushed; empty list = no filter. Legacy `caep/account-*` URIs are accepted and canonicalized to `risc/event-type/*` automatically. |
-| `stream_id` | No | Custom ID; auto-generated UUID if omitted |
+| `delivery.endpoint_url` | Yes | HTTPS URL where SETs will be pushed |
+| `delivery.endpoint_url_token` | Yes | Bearer token sent in `Authorization` header of each SET push |
+| `aud` | Yes | Audience claim in SET JWTs |
+| `events_requested` | No | List of event URIs the receiver wants. Empty means all supported events |
+| `stream_id` | No | Custom UUID; auto-generated if omitted |
 
 ```json
 {
@@ -110,21 +112,33 @@ Creates a stream. The receiver calls this endpoint to register its push delivery
 **Response** `201 Created`
 ```json
 {
+  "iss": "https://idp.example.com/shared-signals",
   "stream_id": "550e8400-e29b-41d4-a716-446655440000",
   "aud": "https://receiver.example.com",
   "delivery": {
     "method": "urn:ietf:rfc:8935",
     "endpoint_url": "https://receiver.example.com/sets"
   },
-  "events_requested": ["https://schemas.openid.net/secevent/caep/event-type/session-revoked"],
+  "events_supported": [
+    "https://schemas.openid.net/secevent/caep/event-type/credential-change",
+    "https://schemas.openid.net/secevent/caep/event-type/session-revoked",
+    "https://schemas.openid.net/secevent/ssf/event-type/verification"
+  ],
+  "events_requested": [
+    "https://schemas.openid.net/secevent/caep/event-type/session-revoked"
+  ],
+  "events_delivered": [
+    "https://schemas.openid.net/secevent/caep/event-type/session-revoked"
+  ],
+  "stream_model": "single-stream",
   "status": "enabled",
   "created_at": 1716800000
 }
 ```
 
-> `endpoint_url_token` is never returned in responses.
-
-On creation, a verification SET is pushed to the endpoint. If delivery fails, the stream is deleted and `502 Bad Gateway` is returned.
+> `endpoint_url_token` is never returned in any response.
+>
+> `events_delivered` reflects what the transmitter will actually push: the intersection of `events_requested` and `events_supported`. If `events_requested` is empty, all supported events are delivered.
 
 ---
 
@@ -139,16 +153,18 @@ Returns the current stream configuration.
 
 ### `PATCH /ssf/streams`
 
-Updates fields on the existing stream. Omitted fields retain current values.
+Updates the current stream. Accepts the same fields as POST; omitted fields retain their values.
 
 **Response** `200 OK` — updated stream.
 **Response** `404 Not Found` — no stream configured.
+
+If the current stream is `paused` because its stored receiver token is undecryptable, setting `status: "enabled"` requires a replacement `delivery.endpoint_url_token` in the same PATCH.
 
 ---
 
 ### `DELETE /ssf/streams`
 
-Removes the current stream.
+Deletes the current stream. No body.
 
 **Response** `204 No Content`
 
@@ -156,8 +172,9 @@ Removes the current stream.
 
 ### `POST /ssf/streams/subjects:add`
 
-Acknowledges subject registration. Logs the request and returns `{"status": "ok"}`.
-The service does not filter events by subject — all Authentik events are forwarded to the active stream.
+Acknowledges subject registration. Returns `{"status": "ok"}` and logs the request.
+
+> Subject filtering is not implemented — all Authentik events are forwarded to the active stream regardless of registered subjects. Subject management is planned for a future release.
 
 ---
 
@@ -181,7 +198,7 @@ Returns the current stream status.
 }
 ```
 
-**Response** `200 OK` (no stream)
+**Response** `200 OK` (no stream configured)
 ```json
 {
   "status": "disabled",
@@ -191,22 +208,20 @@ Returns the current stream status.
 
 ---
 
+## Verification
+
 ### `POST /ssf/verification`
 
-Triggers a receiver-initiated verification SET. The transmitter pushes a verification SET to the current stream's endpoint so the receiver can confirm push delivery is working.
+Triggers a receiver-initiated verification SET for the current stream.
 
-Requires `Authorization: Bearer <SSF_MANAGEMENT_TOKEN>`.
-
-**Request body** (optional):
+**Request body** (optional)
 ```json
-{ "state": "opaque-correlation-token" }
+{ "state": "optional-opaque-string" }
 ```
-If `state` is provided it is included in the verification SET so the receiver can correlate the response. Body may be omitted entirely.
 
-**Responses:**
-- `202 Accepted` — verification SET delivered
-- `404 Not Found` — no stream configured
-- `502 Bad Gateway` — receiver rejected the verification SET
+**Response** `202 Accepted` — verification SET delivered.
+**Response** `404 Not Found` — no stream configured.
+**Response** `502 Bad Gateway` — delivery to receiver failed.
 
 ---
 
@@ -216,7 +231,13 @@ If `state` is provided it is included in the verification SET so the receiver ca
 
 Receives event notifications from Authentik. Called by Authentik, not by SSF receivers.
 
-**Authentication:** Bearer token (`Authorization: Bearer <SSF_WEBHOOK_TOKEN>`) in bearer mode, or `X-Authentik-Signature: sha256=<hmac>` in hmac mode. See [Configuration](Configuration) for modes.
+**Authentication** — controlled by `SSF_WEBHOOK_AUTH_MODE`:
+
+| Mode | Header required | Notes |
+|---|---|---|
+| `bearer` (default) | `Authorization: Bearer <SSF_WEBHOOK_TOKEN>` | Recommended |
+| `hmac` (legacy) | `X-Authentik-Signature: sha256=<hex>` | Verified against `SSF_WEBHOOK_SECRET` |
+| `unsigned` | None | Dev/lab only — never use in production |
 
 **Response** `200 OK`
 ```json
@@ -224,6 +245,44 @@ Receives event notifications from Authentik. Called by Authentik, not by SSF rec
 ```
 
 Possible `status` values when no SET is delivered:
-- `"ignored"` with `"reason": "unmapped_event"` — event has no SSF mapping
-- `"ignored"` with `"reason": "missing_email"` — event has no user email
-- `"ignored"` with `"reason": "no_enabled_stream"` — no active stream to deliver to
+
+| status | reason | Meaning |
+|---|---|---|
+| `"ignored"` | `"unmapped_event"` | Authentik event has no SSF mapping |
+| `"ignored"` | `"missing_email"` | Event has no user email |
+| `"ignored"` | `"no_enabled_stream"` | No active stream configured |
+
+---
+
+## Supported event types
+
+| Event URI | Triggered by |
+|---|---|
+| `https://schemas.openid.net/secevent/ssf/event-type/verification` | Stream registration (`POST /ssf/streams`) |
+| `https://schemas.openid.net/secevent/caep/event-type/session-revoked` | Authentik logout |
+| `https://schemas.openid.net/secevent/caep/event-type/credential-change` | Password change (`user.write` with `password` in `changed_fields`) |
+
+RISC lifecycle events (`account-disabled`, `account-enabled`, `account-purged`) are **not** supported in v0.5.9 — see [Event-Mapping.md](Event-Mapping.md).
+
+---
+
+## SET JWT structure
+
+Each pushed SET is an RS256 JWT with `typ: secevent+jwt`. Relevant claims:
+
+| Claim | Notes |
+|---|---|
+| `iss` | `SSF_ISSUER` |
+| `aud` | Single-element array with the stream audience |
+| `sub_id` | `{"format": "email", "email": "<user>"}` for Authentik-derived events |
+| `events` | Map of event URI → event-specific body |
+
+**CAEP** events (`session-revoked`, `credential-change`) use an empty `{}` event body.
+
+Verification SETs use `sub_id` with `format: opaque` (stream UUID) instead.
+
+---
+
+## OpenAPI / Swagger
+
+`GET /docs`, `GET /redoc`, and `GET /openapi.json` are disabled unless `SSF_ENABLE_OPENAPI=true`. Keep the flag `false` on production deployments reachable from untrusted networks.

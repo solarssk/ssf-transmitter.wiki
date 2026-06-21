@@ -1,95 +1,68 @@
 # Deployment
 
-## Prerequisites
+SSF Transmitter runs as a single Docker container next to Authentik. TLS terminates at your reverse proxy; the container listens on port 8000 internally.
 
-- Docker (tested with Docker Engine 24+)
-- An existing Authentik instance
-- A reverse proxy with TLS termination (Nginx Proxy Manager recommended)
-- A DNS hostname pointing to your server
-
-## Filesystem layout (Synology NAS)
+## Image
 
 ```text
-/volume2/docker/authentik/
-├── compose.yml          ← Authentik + SSF Transmitter
-├── stack.env            ← All secrets and config (never commit this)
-├── shared-signals/
-│   ├── keys/            ← RSA signing key (private.pem, jwks.json)
-│   └── data/            ← SQLite database (ssf.db)
+ghcr.io/solarssk/ssf-transmitter:0.5.9   # pinned release
+ghcr.io/solarssk/ssf-transmitter:latest    # tracks main
 ```
 
-The `keys/` and `data/` directories are created automatically on first start if they don't exist.
+Private GHCR packages require `docker login ghcr.io` with a GitHub PAT (`read:packages`).
 
-## Docker Compose service block
+## Minimal compose service
 
-Add this service under `services:` in your existing Authentik compose file:
+See [docker-compose.snippet.yml](../docker-compose.snippet.yml) in the repository root.
 
 ```yaml
-  ssf-transmitter:
-    image: ghcr.io/solarssk/ssf-transmitter:latest
-    container_name: authentik-ssf
-    restart: unless-stopped
-    networks:
-      - authentik_network
-    env_file:
-      - stack.env
-    ports:
-      - "127.0.0.1:${SSF_HOST_PORT:-62107}:${SSF_CONTAINER_PORT:-8000}"
-    environment:
-      SSF_ISSUER: "${SSF_ISSUER:?SSF issuer required}"
-      SSF_BASE_URL: "${SSF_BASE_URL:?SSF base URL required}"
-      SSF_ROOT_PATH: "${SSF_ROOT_PATH:-/shared-signals}"
-      SSF_CONTAINER_PORT: "${SSF_CONTAINER_PORT:-8000}"
-      SSF_WEBHOOK_AUTH_MODE: "${SSF_WEBHOOK_AUTH_MODE:-bearer}"
-      SSF_WEBHOOK_TOKEN: "${SSF_WEBHOOK_TOKEN:?SSF webhook token required}"
-      SSF_MANAGEMENT_TOKEN: "${SSF_MANAGEMENT_TOKEN:?SSF management token required}"
-      LOG_LEVEL: "${LOG_LEVEL:-INFO}"
-      TZ: Europe/Warsaw
-    volumes:
-      - /volume2/docker/authentik/shared-signals/keys:/app/keys
-      - /volume2/docker/authentik/shared-signals/data:/app/data
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "5"
+ssf-transmitter:
+  image: ghcr.io/solarssk/ssf-transmitter:0.5.9
+  container_name: authentik-ssf
+  restart: unless-stopped
+  env_file:
+    - stack.env
+  ports:
+    - "127.0.0.1:${SSF_HOST_PORT:-62107}:${SSF_CONTAINER_PORT:-8000}"
+  environment:
+    SSF_ISSUER: "${SSF_ISSUER:?required}"
+    SSF_BASE_URL: "${SSF_BASE_URL:?required}"
+    SSF_ROOT_PATH: "${SSF_ROOT_PATH:-/shared-signals}"
+    SSF_CONTAINER_PORT: "${SSF_CONTAINER_PORT:-8000}"
+    SSF_LOG_LEVEL: "${SSF_LOG_LEVEL:-INFO}"
+    SSF_WEBHOOK_AUTH_MODE: "${SSF_WEBHOOK_AUTH_MODE:-bearer}"
+    SSF_WEBHOOK_TOKEN: "${SSF_WEBHOOK_TOKEN:?required}"
+    SSF_MANAGEMENT_TOKEN: "${SSF_MANAGEMENT_TOKEN:?required}"
+    SSF_FORWARDED_ALLOW_IPS: "${SSF_FORWARDED_ALLOW_IPS:-127.0.0.1}"
+  volumes:
+    - ./ssf-keys:/app/keys
+    - ./ssf-data:/app/data
+  networks:
+    - authentik_network
 ```
 
-The `logging` section limits log storage to 50 MB (5 × 10 MB). Logs survive container crashes and restarts. To read them after a crash: `docker logs authentik-ssf`.
+Set `SSF_FORWARDED_ALLOW_IPS` to your **reverse proxy Docker subnet** when using Nginx Proxy Manager or similar. See [Configuration](Configuration.md).
 
-The existing network block stays unchanged:
-
-```yaml
-networks:
-  authentik_network:
-    name: authentik_network
-    driver: bridge
-    ipam:
-      config:
-        - subnet: 172.16.3.0/24
-```
-
-## Minimum required variables in `stack.env`
+## `stack.env` minimum
 
 ```env
-SSF_ISSUER=https://idp.example.com/application/o/apple-id/
+SSF_ISSUER=https://idp.example.com/shared-signals
 SSF_BASE_URL=https://idp.example.com/shared-signals
 SSF_ROOT_PATH=/shared-signals
-SSF_HOST_PORT=62107
-SSF_CONTAINER_PORT=8000
 SSF_MANAGEMENT_TOKEN=<openssl rand -hex 32>
 SSF_WEBHOOK_AUTH_MODE=bearer
 SSF_WEBHOOK_TOKEN=<openssl rand -hex 32>
+SSF_LOG_LEVEL=INFO
+SSF_FORWARDED_ALLOW_IPS=172.16.3.0/24
 ```
 
-See [Configuration](Configuration) for all variables.
+## Reverse proxy (Nginx Proxy Manager)
 
-## Nginx Proxy Manager
-
-In the existing proxy host for your IdP hostname, add a custom location:
+Add a location block on your IdP hostname:
 
 ```nginx
 location ^~ /shared-signals/ {
+    limit_req zone=ssf_api burst=10 nodelay;
     proxy_pass http://127.0.0.1:62107/;
     proxy_set_header Host $host;
     proxy_set_header X-Real-IP $remote_addr;
@@ -98,67 +71,43 @@ location ^~ /shared-signals/ {
 }
 ```
 
-If `SSF_HOST_PORT` is changed, update the port here too.
+Rate-limit zone (in `http` block):
 
-## Authentik webhook setup
-
-### Step 1 — Webhook Header Mapping
-
-In Authentik: **Directory → Property Mappings → Create → Webhook Mapping**
-
-Name it `SSF Bearer Token`, set the expression:
-
-```python
-return {
-    "Authorization": "Bearer <SSF_WEBHOOK_TOKEN>"
-}
+```nginx
+limit_req_zone $binary_remote_addr zone=ssf_api:10m rate=30r/m;
 ```
 
-Replace `<SSF_WEBHOOK_TOKEN>` with the actual token value.
+Match `SSF_FORWARDED_ALLOW_IPS` to the Docker bridge subnet NPM uses.
 
-> **Important:** Use `SSF_WEBHOOK_TOKEN` here — **not** `SSF_MANAGEMENT_TOKEN`.
-> They protect different endpoints. Keeping them separate limits blast radius if one is compromised.
+## Authentik webhook
 
-### Step 2 — Generic Webhook notification transport
+Create a **Generic Webhook** notification transport:
 
-In Authentik: **Alerts → Notification Transports → Create**
-
-- Type: **Generic Webhook**
-- URL: `http://authentik-ssf:8000/webhook/authentik`
-- Attach the Header Mapping from Step 1
-
-If `SSF_CONTAINER_PORT` is changed, update the port in the URL.
-
-### Step 3 — Notification Rule
-
-In Authentik: **Alerts → Notification Rules → Create**
-
-- Severity: **Alert**
-- Send to transport: the webhook from Step 2
-
-Bind three separate policies to this rule (create an **Event Matcher Policy** for each):
-
-| Policy name | Action |
+| Field | Value |
 |---|---|
-| `SSF - logout event` | `Logout` |
-| `SSF - user write event` | `User Write` |
-| `SSF - user delete event` | `Model Deleted` + Model: `User` |
+| URL | `http://authentik-ssf:8000/webhook/authentik` |
+| Header | `Authorization: Bearer <SSF_WEBHOOK_TOKEN>` |
+| Events | `authentik.core.auth.logout`, `authentik.core.user.write` |
 
-## Docker image tags
+Use the Docker service name (`authentik-ssf`) so traffic stays on the internal network.
 
-| Tag | Updated on |
-|---|---|
-| `latest` | Stable release tags only (`vX.Y.Z`) |
-| `0.2`, `0.2.3` | Semver tags |
-| `beta` | Every push to the `beta` branch |
-| `sha-abc1234` | Every build (unique per commit) |
+If you are upgrading an older deployment that still uses `X-Authentik-Signature`, keep `SSF_WEBHOOK_AUTH_MODE=hmac` and `SSF_WEBHOOK_SECRET` in `stack.env` until you intentionally migrate the transport to bearer auth.
 
-## Updating the container
+## Register stream with receiver
 
-In Portainer: open the stack → **Redeploy** → enable **Re-pull image** → Deploy.
+After the container is healthy, register the SSF stream with your receiver (e.g. Apple Business Manager) using:
 
-Or via CLI:
+- **SSF Config URL:** `https://idp.example.com/shared-signals/.well-known/ssf-configuration`
+- **Management API:** `POST /ssf/streams` with `Authorization: Bearer <SSF_MANAGEMENT_TOKEN>`
 
-```bash
-docker compose pull && docker compose up -d
-```
+One active stream is supported; creating a new stream replaces the previous one.
+
+A **stream** is the receiver-side registration stored in SQLite: receiver URL, receiver bearer token, requested events, and status (`enabled`, `paused`, `disabled`).
+
+## Synology step-by-step
+
+See [synology-authentik-compose.md](synology-authentik-compose.md) for a full Authentik stack integration guide.
+
+## Upgrading
+
+See [Upgrading.md](Upgrading.md) — especially if you are moving from `0.5.8` to `0.5.9`.

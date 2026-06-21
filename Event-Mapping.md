@@ -1,64 +1,54 @@
 # Event Mapping
 
-## Authentik → SSF/CAEP/RISC
+Authentik sends webhook notifications to `POST /webhook/authentik`. The transmitter maps supported actions to SSF Security Event Tokens (SETs) and pushes them to the active stream receiver.
 
-When Authentik sends a webhook, SSF Transmitter maps the action to one or more SSF event types and pushes a signed SET for each.
+## Currently emitted (v0.5.9)
 
-| Authentik event | Condition | SSF event type |
-|---|---|---|
-| `authentik.core.auth.logout` | — | [`caep/session-revoked`](https://schemas.openid.net/secevent/caep/event-type/session-revoked) |
-| `authentik.core.user.write` | `changed_fields` contains `password` | [`caep/credential-change`](https://schemas.openid.net/secevent/caep/event-type/credential-change) |
-| `authentik.core.user.write` | `is_active` set to `false` | [`risc/account-disabled`](https://schemas.openid.net/secevent/risc/event-type/account-disabled) |
-| `authentik.core.user.write` | `is_active` set to `true` | [`risc/account-enabled`](https://schemas.openid.net/secevent/risc/event-type/account-enabled) |
-| `authentik.core.user.delete` | — | [`risc/account-purged`](https://schemas.openid.net/secevent/risc/event-type/account-purged) |
-| `authentik.core.auth.login_failed` | — | *(ignored)* |
+| Authentik event | SSF event URI |
+|---|---|
+| `authentik.core.auth.logout` | `https://schemas.openid.net/secevent/caep/event-type/session-revoked` |
+| Password change (`authentik.core.user.write` with `password` in `changed_fields`) | `https://schemas.openid.net/secevent/caep/event-type/credential-change` |
 
-A single `user.write` event can emit multiple SSF events simultaneously. For example, disabling a user while also changing their password generates both `account-disabled` and `credential-change` in the same push.
+These match `app/models.py::SUPPORTED_EVENT_URIS` (excluding verification, which is sent only during stream registration).
 
-## Event type definitions
+## Received but not emitted
 
-**CAEP** (Continuous Access Evaluation Profile) events signal changes to active sessions:
-- `session-revoked` — the user's session should be terminated immediately
-- `credential-change` — the user's credentials have changed; any tokens issued with the old credentials should be revoked
+The webhook may receive these Authentik actions, but **no SET is produced** (`app/events/mapper.py` logs and returns an empty list):
 
-**RISC** (Risk and Incident Sharing) events signal changes to account state:
-- `account-disabled` — the account has been suspended; access should be blocked
-- `account-enabled` — the account has been re-activated
-- `account-purged` — the account has been permanently deleted
+| Authentik event | Behaviour |
+|---|---|
+| `authentik.core.user.delete` | Skipped (`event_not_supported`) |
+| `authentik.core.user.write` with `is_active` in `changed_fields` | Skipped (`event_not_supported`) |
+| `authentik.core.auth.login_failed` | Skipped |
+| Other unmapped actions | Logged as unmapped; no SET |
 
-## SET payload shape
+Do **not** subscribe to `authentik.core.user.delete` expecting account-purged delivery. RISC lifecycle URIs (`account-disabled`, `account-enabled`, `account-purged`) are **not** in `SUPPORTED_EVENT_URIS` and cannot be requested in `events_requested`.
 
-Each delivered SET is an RS256 JWT (`typ: secevent+jwt`). The affected user is identified by the **top-level** `sub_id` claim:
+## Webhook responses
 
-```json
-{
-  "sub_id": { "format": "email", "email": "user@example.com" },
-  "events": {
-    "https://schemas.openid.net/secevent/risc/event-type/account-disabled": {}
-  }
-}
-```
+| Response | Reason |
+|---|---|
+| `{"status":"ignored","reason":"unmapped_event"}` | Action not mapped (e.g. `user.delete`, `is_active` change) |
+| `{"status":"ignored","reason":"missing_email"}` | User has no email |
+| `{"status":"ignored","reason":"no_enabled_stream"}` | No active stream configured |
 
-- **CAEP** events (`session-revoked`, `credential-change`) use an empty `{}` in `events`.
-- **RISC** lifecycle events (`account-disabled`, `account-enabled`, `account-purged`) also use an empty `{}` — do not put a `subject` inside the event body; strict receivers (including Apple) reject that as schema-invalid.
-- **Verification** SETs use `sub_id` with `format: opaque` (the stream UUID), not email.
+## Authentik configuration
 
-## Unmapped events
+**Notification transport:** Generic Webhook
 
-Events with no mapping (e.g. `authentik.core.auth.login`) are logged as:
+- URL: `http://authentik-ssf:8000/webhook/authentik` (internal Docker DNS)
+- Header Mapping: `Authorization: Bearer <SSF_WEBHOOK_TOKEN>`
 
-```
-WARNING Unmapped Authentik event action=authentik.core.auth.login
-```
+**Subscribe to:**
 
-and discarded. No SET is pushed.
+- `authentik.core.auth.logout`
+- `authentik.core.user.write` (password changes only; `is_active` changes are ignored)
 
-Events with a mapping but missing a user email are logged as:
+## SET structure
 
-```
-WARNING Ignoring event: no email address found action=...
-```
+- Signed RS256 JWT (`typ: secevent+jwt`)
+- `iss` = `SSF_ISSUER` (should match `SSF_BASE_URL`)
+- `sub_id` = `{"format":"email","email":"<user>"}` for Authentik events
+- CAEP events (`session-revoked`, `credential-change`) use an empty `{}` in the `events` body
 
-## Adding new mappings
-
-Mappings are defined in `app/events/mapper.py`. Each Authentik action maps to a list of SSF event URI strings. Open a PR to add new entries.
+Full API details: [API.md](API.md)
