@@ -1,6 +1,6 @@
 # Configuration
 
-All settings are environment variables. Copy [`.env.example`](../.env.example) to `stack.env` and fill in values. Never commit secrets.
+All settings are environment variables. Copy [`.env.example`](https://github.com/solarssk/ssf-transmitter/blob/main/.env.example) to `stack.env` and fill in values. Never commit secrets.
 
 ## Required
 
@@ -48,7 +48,7 @@ Older deployments that still use `X-Authentik-Signature` must keep `SSF_WEBHOOK_
 |---|---|---|
 | `SSF_FORWARDED_ALLOW_IPS` | `127.0.0.1` | Trusted reverse-proxy IPs/CIDRs for `X-Forwarded-For` (Uvicorn). **Set to your proxy subnet** when behind NPM/Caddy/Traefik. |
 | `SSF_ALLOWED_RECEIVER_HOSTS` | unset | Comma-separated allowlist of receiver hostnames for stream `endpoint_url`. Unset = any public host (private IPs always blocked). |
-| `SSF_TOKEN_ENCRYPTION_KEY` | unset | Dedicated Fernet key for receiver tokens in SQLite. When unset, derived from `SSF_MANAGEMENT_TOKEN`. See [Key Management](Key-Management.md). |
+| `SSF_TOKEN_ENCRYPTION_KEY` | unset | Dedicated Fernet key for receiver tokens in SQLite. When unset, derived from `SSF_MANAGEMENT_TOKEN`. See [Key Management](Key-Management). |
 | `SSF_PII_PEPPER` | unset | HMAC key for log pseudonymisation. Falls back to `SSF_MANAGEMENT_TOKEN` with a startup warning. |
 | `SSF_ENABLE_OPENAPI` | `false` | Expose `/docs`, `/redoc`, `/openapi.json` (dev/trusted LAN only) |
 
@@ -91,4 +91,4 @@ Default `127.0.0.1` is correct only when nothing forwards `X-Forwarded-For` from
 | `SSF_DATABASE_PATH` | `/app/data/ssf.db` | SQLite database (streams, SCIM tokens) |
 | `SSF_KEYS_DIR` | `/app/keys` | RS256 private key + JWKS |
 
-Mount both volumes persistently. See [Key Management](Key-Management.md).
+Mount both volumes persistently. See [Key Management](Key-Management).

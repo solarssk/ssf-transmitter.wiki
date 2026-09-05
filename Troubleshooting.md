@@ -98,7 +98,7 @@ OAuth `/apple-scim/authorize` and `/callback` remain public.
 
 ### Events ignored (`unmapped_event`)
 
-Authentik action has no SSF mapping. See [Event-Mapping.md](Event-Mapping.md).
+Authentik action has no SSF mapping. See [Event-Mapping.md](Event-Mapping).
 
 ## Proxy / networking
 

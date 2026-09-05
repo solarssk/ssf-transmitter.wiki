@@ -1,5 +1,22 @@
 # Upgrading
 
+## v0.5.11 — Security audit fixes & release automation (from 0.5.10)
+
+Release notes: [v0.5.11](https://github.com/solarssk/ssf-transmitter/releases/tag/v0.5.11)
+
+No config changes, no required env vars, no migration. This release is a set of internal bug fixes (an SSRF blocklist gap, a stream-write race condition, several Apple SCIM sync correctness fixes, a rate-limit sharing fix) plus new release-automation tooling that doesn't touch the running app. Bump the image tag and redeploy:
+
+```bash
+docker compose pull ssf-transmitter
+docker compose up -d ssf-transmitter
+docker compose logs ssf-transmitter --tail 50
+```
+
+Two things worth knowing, neither requiring action unless they apply to you:
+
+- **If you've set `APPLE_SCIM_UPDATE_MODE`** to anything other than the default `patch_all`: the sync loop that could previously retry the same no-op update forever under a narrow mode is fixed, and a new `out_of_scope_diffs` counter (plus a one-time `WARNING` log) now tells you when a field difference is permanently outside what that mode will write. See [docs/Apple-SCIM-Sync.md](Apple-SCIM-Sync#apple_scim_update_mode).
+- **If you script against the management API**: `PATCH /ssf/streams` and `PATCH /ssf/streams/{stream_id}` now share one rate-limit counter instead of each getting its own — a script alternating between the two routes will hit `429` sooner than before (20/minute total, not 40).
+
 ## v0.5.10 — Stream recovery hardening (from 0.5.8 or earlier)
 
 Release notes: [v0.5.10](https://github.com/solarssk/ssf-transmitter/releases/tag/v0.5.10)
@@ -29,7 +46,7 @@ SSF_WEBHOOK_SECRET=<your existing secret>
 
 Without this, an upgrade can silently switch to bearer mode and Authentik webhooks will return **401** until you migrate the transport to bearer or restore `hmac` in env.
 
-To migrate to bearer: set `SSF_WEBHOOK_AUTH_MODE=bearer`, add `SSF_WEBHOOK_TOKEN`, and update the Authentik Generic Webhook Header Mapping. See [Deployment.md](Deployment.md#authentik-webhook).
+To migrate to bearer: set `SSF_WEBHOOK_AUTH_MODE=bearer`, add `SSF_WEBHOOK_TOKEN`, and update the Authentik Generic Webhook Header Mapping. See [Deployment.md](Deployment#authentik-webhook).
 
 
 Use this when you **already have a working stream** and Apple Business Manager is connected.
@@ -41,6 +58,7 @@ Use this when you **already have a working stream** and Apple Business Manager i
    ```yaml
    image: ghcr.io/solarssk/ssf-transmitter:0.5.10
    ```
+   (or `docker.io/solarssk/ssf-transmitter:0.5.10` — same image, public, no login; see [Deployment.md#image](Deployment#image))
 3. **Set proxy trust** (if behind NPM/Caddy/Traefik):
    ```env
    SSF_FORWARDED_ALLOW_IPS=172.16.3.0/24   # your proxy subnet
@@ -99,7 +117,7 @@ Minimal recovery PATCH (include the current `delivery.endpoint_url`; the PATCH s
 
 ### Fresh install (no existing stream)
 
-1. Set all required variables per [Configuration.md](Configuration.md).
+1. Set all required variables per [Configuration.md](Configuration).
 2. Optionally set `SSF_TOKEN_ENCRYPTION_KEY` **before** first `POST /ssf/streams`.
 3. Set `SSF_FORWARDED_ALLOW_IPS` if behind a reverse proxy.
 4. Register stream with ABM.
@@ -112,7 +130,7 @@ docker compose up -d ssf-transmitter
 docker compose logs ssf-transmitter --tail 50
 ```
 
-Pin to a version tag (`0.5.10`) in production; use `:latest` only if you accept automatic updates on redeploy.
+Pin to a version tag (`0.5.11`) in production; use `:latest` only if you accept automatic updates on redeploy.
 
 ## Rolling back
 

@@ -51,4 +51,4 @@ Do **not** subscribe to `authentik.core.user.delete` expecting account-purged de
 - `sub_id` = `{"format":"email","email":"<user>"}` for Authentik events
 - CAEP events (`session-revoked`, `credential-change`) use an empty `{}` in the `events` body
 
-Full API details: [API.md](API.md)
+Full API details: [API.md](API-Reference)

@@ -4,9 +4,9 @@ This service runs as a fourth container next to PostgreSQL, Authentik `server`, 
 
 Keep hostnames and secrets in `stack.env`. **Never commit** `stack.env` or paste secrets into compose YAML.
 
-**Current release:** `ghcr.io/solarssk/ssf-transmitter:0.5.10`
+**Current release:** `ghcr.io/solarssk/ssf-transmitter:0.5.11` (or `docker.io/solarssk/ssf-transmitter:0.5.11` — same image, public, no registry login needed; see below)
 
-See also: [Deployment.md](Deployment.md), [Upgrading.md](Upgrading.md), [Configuration.md](Configuration.md).
+See also: [Deployment.md](Deployment), [Upgrading.md](Upgrading), [Configuration.md](Configuration).
 
 ## Filesystem layout
 
@@ -19,17 +19,22 @@ See also: [Deployment.md](Deployment.md), [Upgrading.md](Upgrading.md), [Configu
 └── ssf-transmitter/   # optional: clone for local builds
 ```
 
-Recommended: pull the prebuilt GHCR image — no local build required.
+Recommended: pull the prebuilt image — no local build required.
 
-## Private GHCR access
+## Registry access
 
-```bash
-docker login ghcr.io
-# Username: GitHub username
-# Password: PAT with read:packages
-```
+Two options, same image:
 
-In Portainer: Registry → `ghcr.io` with the same credentials.
+- **`docker.io/solarssk/ssf-transmitter`** — public, no login. Simplest if you're using Synology's Container Manager UI or Portainer without wanting to manage a GitHub PAT.
+- **`ghcr.io/solarssk/ssf-transmitter`** — private, requires a login first:
+
+  ```bash
+  docker login ghcr.io
+  # Username: GitHub username
+  # Password: PAT with read:packages
+  ```
+
+  In Portainer: Registry → `ghcr.io` with the same credentials. Skip this section entirely if you're pulling from Docker Hub instead.
 
 ## `stack.env`
 
@@ -70,9 +75,11 @@ Match your Docker bridge subnet. Example below uses `172.16.3.0/24`. If NPM uses
 
 ## Service block
 
+Swap `image:` to `docker.io/solarssk/ssf-transmitter:0.5.11` for the public, no-login Docker Hub image (see [Registry access](#registry-access) above).
+
 ```yaml
   ssf-transmitter:
-    image: ghcr.io/solarssk/ssf-transmitter:0.5.10
+    image: ghcr.io/solarssk/ssf-transmitter:0.5.11
     container_name: authentik-ssf
     restart: unless-stopped
     networks:
@@ -149,24 +156,16 @@ If `SSF_HOST_PORT` changes, update the Nginx Proxy Manager port too.
 | SSF Config | `https://idp.example.com/shared-signals/.well-known/ssf-configuration` |
 | OpenID Config | `https://idp.example.com/application/o/apple-id/.well-known/openid-configuration` |
 
-## Upgrading from 0.5.8
+## Upgrading from 0.5.10
 
-If you already have ABM connected:
-
-1. Backup `ssf-keys/` and `ssf-data/`.
-2. Change image to `0.5.10`.
-3. Add `SSF_FORWARDED_ALLOW_IPS` (proxy subnet).
-4. **Do not** add `SSF_TOKEN_ENCRYPTION_KEY`.
-5. Redeploy and check `/ssf/status` is `enabled`.
-
-Full guide: [Upgrading.md](Upgrading.md).
+Change image to `0.5.11` and redeploy — no config changes needed. Full guide: [Upgrading.md](Upgrading).
 
 ## Image updates
 
-Pin `0.5.10` in production. `:latest` updates on every `main` push when you pull and redeploy.
+Pin `0.5.11` in production. `:latest` updates on every `main` push when you pull and redeploy.
 
-Stable release tags (`v0.5.10`) update the `latest` Docker tag; pre-release tags do not.
+Stable release tags (`v0.5.11`) update the `latest` Docker tag; pre-release tags do not.
 
 ## Apple SCIM group filtering
 
-See [Apple-SCIM-Sync.md](Apple-SCIM-Sync.md).
+See [Apple-SCIM-Sync.md](Apple-SCIM-Sync).

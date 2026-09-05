@@ -4,20 +4,25 @@ SSF Transmitter runs as a single Docker container next to Authentik. TLS termina
 
 ## Image
 
+Published to two registries, built for both `linux/amd64` and `linux/arm64` (e.g. Synology DS220+/DS920+ vs. Apple Silicon/ARM NAS):
+
 ```text
-ghcr.io/solarssk/ssf-transmitter:0.5.10   # pinned release
-ghcr.io/solarssk/ssf-transmitter:latest    # tracks main
+ghcr.io/solarssk/ssf-transmitter:0.5.11     # pinned release
+ghcr.io/solarssk/ssf-transmitter:latest      # tracks main
+
+docker.io/solarssk/ssf-transmitter:0.5.11   # same image, Docker Hub
+docker.io/solarssk/ssf-transmitter:latest
 ```
 
-Private GHCR packages require `docker login ghcr.io` with a GitHub PAT (`read:packages`).
+GHCR's package is private — `docker pull ghcr.io/...` requires `docker login ghcr.io` first with a GitHub PAT (`read:packages`). The Docker Hub image is public, so `docker.io/solarssk/ssf-transmitter` needs no login at all; use it if you'd rather not manage a GitHub PAT just to pull images. Both are built from the same source in the same CI run.
 
 ## Minimal compose service
 
-See [docker-compose.snippet.yml](../docker-compose.snippet.yml) in the repository root.
+See [docker-compose.snippet.yml](https://github.com/solarssk/ssf-transmitter/blob/main/docker-compose.snippet.yml) in the repository root.
 
 ```yaml
 ssf-transmitter:
-  image: ghcr.io/solarssk/ssf-transmitter:0.5.10
+  image: ghcr.io/solarssk/ssf-transmitter:0.5.11
   container_name: authentik-ssf
   restart: unless-stopped
   env_file:
@@ -41,7 +46,9 @@ ssf-transmitter:
     - authentik_network
 ```
 
-Set `SSF_FORWARDED_ALLOW_IPS` to your **reverse proxy Docker subnet** when using Nginx Proxy Manager or similar. See [Configuration](Configuration.md).
+Swap `image:` to `docker.io/solarssk/ssf-transmitter:0.5.11` to pull from Docker Hub instead — skips the `docker login` GHCR needs.
+
+Set `SSF_FORWARDED_ALLOW_IPS` to your **reverse proxy Docker subnet** when using Nginx Proxy Manager or similar. See [Configuration](Configuration).
 
 ## `stack.env` minimum
 
@@ -106,8 +113,8 @@ A **stream** is the receiver-side registration stored in SQLite: receiver URL, r
 
 ## Synology step-by-step
 
-See [synology-authentik-compose.md](synology-authentik-compose.md) for a full Authentik stack integration guide.
+See [synology-authentik-compose.md](Synology-Authentik-Compose) for a full Authentik stack integration guide.
 
 ## Upgrading
 
-See [Upgrading.md](Upgrading.md) — especially if you are moving from `0.5.8` to `0.5.9+`.
+See [Upgrading.md](Upgrading) — especially if you are moving from `0.5.8` to `0.5.9+`.
