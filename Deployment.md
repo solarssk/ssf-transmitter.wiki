@@ -18,6 +18,10 @@ GHCR's package is private — `docker pull ghcr.io/...` requires `docker login g
 
 ## Minimal compose service
 
+Before deploying to an Apple custom IdP connection, verify the expected issuer
+using [Apple issuer validation](https://github.com/solarssk/ssf-transmitter/blob/main/docs/Apple-SSF-Validation.md). A healthy container
+and reachable JWKS do not prove Apple accepts its SETs.
+
 See [docker-compose.snippet.yml](https://github.com/solarssk/ssf-transmitter/blob/main/docker-compose.snippet.yml) in the repository root.
 
 ```yaml
