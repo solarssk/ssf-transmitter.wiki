@@ -39,7 +39,7 @@ Two options, same image:
 ## `stack.env`
 
 The generic example uses the transmitter URL as issuer. For an Apple custom
-IdP connection, first follow [Apple issuer validation](https://github.com/solarssk/ssf-transmitter/blob/main/docs/Apple-SSF-Validation.md):
+IdP connection, first follow [Apple issuer validation](Apple-SSF-Validation):
 the tested connection required its Authentik OIDC issuer instead. Preserve
 `SSF_BASE_URL` and proxy paths when adjusting `SSF_ISSUER`.
 
@@ -164,11 +164,11 @@ If `SSF_HOST_PORT` changes, update the Nginx Proxy Manager port too.
 
 ## Upgrading from 0.5.19
 
-Back up `ssf-data` and `ssf-keys`, preserve secrets and encryption settings, then pin `0.6.0` and redeploy only the SSF service. Check startup, `/ssf/delivery/status`, and the next SCIM cycle: partial/failed outcomes and skipped accounts need attention. No database migration or new required settings. Review [Upgrading.md](Upgrading) and [Apple SSF validation](https://github.com/solarssk/ssf-transmitter/blob/main/docs/Apple-SSF-Validation.md) before changing an issuer or retrying blocked events. Device reauthentication was tested; immediate iCloud.com browser logout is not confirmed.
+Back up `ssf-data` and `ssf-keys`, preserve secrets and encryption settings, then pin `0.6.0` and redeploy only the SSF service. Check startup, `/ssf/delivery/status`, and the next SCIM cycle: partial/failed outcomes and skipped accounts need attention. No database migration or new required settings. Review [Upgrading.md](Upgrading) and [Apple SSF validation](Apple-SSF-Validation) before changing an issuer or retrying blocked events. Device reauthentication was tested; immediate iCloud.com browser logout is not confirmed.
 
 ## Image updates
 
-Pin `0.6.0` in production. `:latest` updates on every `main` push when you pull and redeploy.
+Pin `0.6.0` in production. `:latest` follows stable releases and changes when you pull and redeploy.
 
 Stable release tags (`v0.6.0`) update the `latest` Docker tag; pre-release tags do not.
 

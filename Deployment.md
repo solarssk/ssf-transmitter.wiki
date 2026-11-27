@@ -8,7 +8,7 @@ Published to two registries, built for both `linux/amd64` and `linux/arm64` (e.g
 
 ```text
 ghcr.io/solarssk/ssf-transmitter:0.6.0     # pinned release
-ghcr.io/solarssk/ssf-transmitter:latest      # tracks main
+ghcr.io/solarssk/ssf-transmitter:latest      # latest stable release
 
 docker.io/solarssk/ssf-transmitter:0.6.0   # same image, Docker Hub
 docker.io/solarssk/ssf-transmitter:latest
@@ -19,7 +19,7 @@ GHCR's package is private — `docker pull ghcr.io/...` requires `docker login g
 ## Minimal compose service
 
 Before deploying to an Apple custom IdP connection, verify the expected issuer
-using [Apple issuer validation](https://github.com/solarssk/ssf-transmitter/blob/main/docs/Apple-SSF-Validation.md). A healthy container
+using [Apple issuer validation](Apple-SSF-Validation). A healthy container
 and reachable JWKS do not prove Apple accepts its SETs.
 
 See [docker-compose.snippet.yml](https://github.com/solarssk/ssf-transmitter/blob/main/docker-compose.snippet.yml) in the repository root.
@@ -121,4 +121,4 @@ See [synology-authentik-compose.md](Synology-Authentik-Compose) for a full Authe
 
 ## Upgrading
 
-See [Upgrading.md](Upgrading) — especially if you are moving from `0.5.8` to `0.5.9+`.
+Follow the [current upgrade and rollback procedure](Upgrading). Preserve your existing volumes and encryption settings.
